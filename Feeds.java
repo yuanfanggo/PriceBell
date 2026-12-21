@@ -4,10 +4,29 @@ import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 final class Feeds {
     private int cursor;
-    private long nextBackup;
+    private final ExecutorService pool = Executors.newFixedThreadPool(5);
+    private long retryAt;
+    private final Map<String,Long> latest=new HashMap<>();
+
+    // A slower feed must not trigger on a trade older than one already observed.
+    Map<String,Quote> ordered(Set<String> ids,Map<String,Quote> data) {
+        latest.keySet().retainAll(ids);
+        long time=now();
+        data.entrySet().removeIf(e->{
+            Quote q=e.getValue();
+            q.age=time-q.stamp;
+            Long last=latest.get(e.getKey());
+            if(q.age < -5 || (last!=null && q.stamp<last))return true;
+            latest.put(e.getKey(),q.stamp);
+            return false;
+        });
+        return data;
+    }
+    void close(){pool.shutdownNow();}
     private static long now(){return System.currentTimeMillis()/1000;}
 
     static void accept(Map<String,Quote> data,Set<String> ids,String s,long time) {
@@ -22,12 +41,28 @@ final class Feeds {
         } catch (RuntimeException ignored) {}
     }
 
-    static Quote nasdaq(String ticker,String json,long time) throws Exception {
-        JSONObject data = new JSONObject(json).getJSONObject("data");
-        if (!ticker.equals(data.getString("symbol"))) throw new IOException();
-        JSONObject q = data.getJSONObject("primaryData");
-        if (!q.getBoolean("isRealTime")) throw new IOException();
-        return new Quote(ticker,q.getString("lastSalePrice"),q.getString("lastTradeTimestamp"),time);
+    static Quote snapshot(String id,String json,long time) throws Exception {
+        JSONObject root=new JSONObject(json);
+        if(root.getInt("code")!=0)throw new IOException();
+        org.json.JSONArray a=root.getJSONObject("data").getJSONObject(id)
+                .getJSONObject("qt").getJSONArray(id);
+        if(!"real".equals(a.getString(0)))throw new IOException();
+        String[] f=new String[31];
+        for(int i:new int[]{1,2,3,30})f[i]=a.getString(i);
+        return new Quote(id,f,time,"腾讯美股快照");
+    }
+
+    private Quote fast(String id) throws Exception {
+        HttpURLConnection h=connect("https://web.ifzq.gtimg.cn/appstock/app/usMinute/query?code="+id,1800);
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"UTF-8"))){
+            StringBuilder body=new StringBuilder();
+            String line;
+            while((line=in.readLine())!=null){
+                body.append(line);
+                if(body.length()>262144)throw new IOException();
+            }
+            return snapshot(id,body.toString(),now());
+        } finally {h.disconnect();}
     }
 
     private static HttpURLConnection connect(String url,int timeout) throws IOException {
@@ -41,11 +76,36 @@ final class Feeds {
 
     Map<String,Quote> read(Set<String> ids) {
         Map<String,Quote> data=new HashMap<>();
+        List<String> us=new ArrayList<>();
+        for(String id:ids)if(id.matches("us[A-Z]{1,6}"))us.add(id);
+        // Limit concurrent requests. Larger watchlists rotate through the fast path.
+        if(!us.isEmpty() && now()>=retryAt){
+            Collections.rotate(us,-(cursor%us.size()));
+            List<Callable<Quote>> tasks=new ArrayList<>();
+            for(String id:us.subList(0,Math.min(5,us.size())))tasks.add(()->fast(id));
+            cursor=(cursor+tasks.size())%us.size();
+            try{
+                List<Future<Quote>> results=pool.invokeAll(tasks,2300,TimeUnit.MILLISECONDS);
+                for(int i=0;i<results.size();i++){
+                    try{
+                        Quote q=results.get(i).get();
+                        if(q.newer(null))data.put(us.get(i),q);
+                    }catch(ExecutionException | CancellationException ignored){}
+                }
+                if(data.isEmpty())retryAt=now()+60;
+            }catch(InterruptedException e){
+                Thread.currentThread().interrupt();
+                return data;
+            }catch(RejectedExecutionException e){return data;}
+        }
         List<String> keys=new ArrayList<>();
         for(String id:ids) {
+            Quote fastQuote=data.get(id);
+            if(fastQuote!=null && now()-fastQuote.stamp<15)continue;
             keys.add(id);
             if(id.startsWith("us")||id.startsWith("hk"))keys.add("r_"+id);
         }
+        if(keys.isEmpty() || Thread.currentThread().isInterrupted())return ordered(ids,data);
         try {
             HttpURLConnection h=connect("https://qt.gtimg.cn/q="+String.join(",",keys),3500);
             try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"GBK"))){
@@ -54,26 +114,6 @@ final class Feeds {
             } finally {h.disconnect();}
         } catch(IOException ignored) {}
 
-        // Bound extra traffic to one US backup per cycle. Rotate when several symbols are stale.
-        List<String> stale=new ArrayList<>();
-        for(String id:ids)if(id.startsWith("us") && (!data.containsKey(id)||now()-data.get(id).stamp>=60))stale.add(id);
-        if(!stale.isEmpty() && now()>=nextBackup && !Thread.currentThread().isInterrupted()){
-            String id=stale.get(Math.floorMod(cursor++,stale.size()));
-            String ticker=id.substring(2);
-            try {
-                HttpURLConnection h=connect("https://api.nasdaq.com/api/quote/"+ticker+"/info?assetclass=stocks",2200);
-                try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"UTF-8"))){
-                    StringBuilder json=new StringBuilder();
-                    String line;
-                    while((line=in.readLine())!=null){
-                        json.append(line);
-                        if(json.length()>262144)throw new IOException();
-                    }
-                    Quote q=nasdaq(ticker,json.toString(),now());
-                    if(q.newer(data.get(id)))data.put(id,q);
-                } finally {h.disconnect();}
-            } catch(Exception ignored){nextBackup=now()+60;}
-        }
-        return data;
+        return ordered(ids,data);
     }
 }

@@ -12,12 +12,13 @@ public class FeedTest {
         assert hk.label.contains("腾讯控股");
         Quote us=data.get("usAAPL");
         String json=new String(Files.readAllBytes(Paths.get(args[1])),"UTF-8");
-        Quote backup=Feeds.nasdaq("AAPL",json,now);
-        assert backup.minuteOnly;
-        System.out.println(us.label+" "+us.elapsed()+" / "+backup.label);
-        assert backup.newer(new Quote("AAPL","$100","Dec 1, 2025 10:00 AM ET",now));
-        for(String bad:new String[]{json.replace("true","false"),json.replace("AAPL","MSFT")}){
-            try{Feeds.nasdaq("AAPL",bad,now);throw new AssertionError();}catch(java.io.IOException expected){}
+        Quote fast=Feeds.snapshot("usAAPL",json,now);
+        assert fast.price.signum()>0 && fast.label.contains("腾讯美股快照");
+        System.out.println(us.label+" / "+fast.label);
+        for(String bad:new String[]{json.replace("real","delayed"),json.replace("AAPL.OQ","TSLA.OQ"),"{}"}){
+            boolean failed=false;
+            try{Feeds.snapshot("usAAPL",bad,now);}catch(Exception expected){failed=true;}
+            assert failed;
         }
         String line=Files.readAllLines(Paths.get(args[0])).stream().filter(s->s.startsWith("v_r_hk00700=")).findFirst().get();
         String[] fields=line.split("~",-1);
@@ -30,6 +31,13 @@ public class FeedTest {
         Feeds.accept(data,ids,line,hk.stamp);
         Feeds.accept(data,ids,earlier,hk.stamp);
         assert data.get("hk00700").fresh(false) && data.get("hk00700").stamp==hk.stamp;
+        Feeds feeds=new Feeds();
+        try {
+            assert feeds.ordered(ids,data).size()==1;
+            data.clear();
+            Feeds.accept(data,ids,earlier,hk.stamp);
+            assert feeds.ordered(ids,data).isEmpty();
+        } finally {feeds.close();}
         System.out.println("PASS");
     }
 }

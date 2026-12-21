@@ -45,7 +45,7 @@ public class Watch extends Service {
      },millis,TimeUnit.MILLISECONDS);
  }
  public int onStartCommand(Intent i,int f,int id){schedule(0);return START_STICKY;}
- public void onDestroy(){running=false;worker.shutdownNow();super.onDestroy();}
+ public void onDestroy(){running=false;worker.shutdownNow();feeds.close();super.onDestroy();}
  final Feeds feeds=new Feeds();
  boolean poll(){
  Set<String> ids=new LinkedHashSet<>();
@@ -77,7 +77,7 @@ public class Watch extends Service {
  Quote q=data.get(r[0]);
  if(q!=null)q.age=System.currentTimeMillis()/1000-q.stamp;
  boolean ok=q!=null&&q.fresh(p.getBoolean("delay",false));
- String msg=q==null?"查询失败，请核对代码或网络":q.label+" · 查询时 "+q.elapsed()+(ok?(q.age>120?" · 延时":""):" · 报价过旧或时间异常，未触发");
+ String msg=q==null?"未取得可用报价，等待重试":q.label+" · 查询时 "+q.elapsed()+(ok?(q.age>120?" · 延时":""):" · 报价过旧或时间异常，未触发");
  SharedPreferences.Editor e=p.edit().putString("q"+k,msg);
  if(ok){valid++;if(q.hit(r[1],r[2])){
  alert(this,Integer.parseInt(k.substring(1)),"到价 · "+plan(r),msg);
