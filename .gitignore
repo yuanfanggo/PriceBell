@@ -1,0 +1,11 @@
+*.apk
+*.idsig
+*.dex
+*.class
+out/
+testout/
+*.jks
+*.keystore
+*.p12
+pass
+local.properties
