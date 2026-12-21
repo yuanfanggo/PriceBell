@@ -56,6 +56,7 @@ public class Main extends Activity {
  box(save,green,12);save.setTextColor(-1);
  CheckBox delay=new CheckBox(this);delay.setText("接受延时报价（最多 20 分钟）");delay.setChecked(p.getBoolean("delay",false));delay.setOnCheckedChangeListener((v,b)->p.edit().putBoolean("delay",b).apply());add(root,delay);
  label(root,"默认跳过超过 2 分钟的报价。港美股可能延时。请允许后台运行，重启后打开应用恢复监测。",13,grey);
+ updates=new Updates(this,btn(root,"检查更新",null));
  label(root,"我的提醒",20,ink);list=group(root,false);render();
  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},5);
  }
@@ -76,10 +77,10 @@ public class Main extends Activity {
  btn(controls,active?"暂停":"重新启用",v->{if(!active&&!ready())return;p.edit().putBoolean("a"+k,!active).putBoolean("f"+k,false).apply();if(!active)start();else render();});
  btn(controls,"删除",v->new AlertDialog.Builder(this).setMessage("删除这条提醒？").setPositiveButton("删除",(d,i)->{p.edit().remove(k).remove("a"+k).remove("f"+k).remove("q"+k).apply();render();}).setNegativeButton("取消",null).show());
  }}
- Suggestions suggestions;
- protected void onDestroy(){if(suggestions!=null)suggestions.close();super.onDestroy();}
+ Updates updates; Suggestions suggestions;
+ protected void onDestroy(){if(updates!=null)updates.close();if(suggestions!=null)suggestions.close();super.onDestroy();}
  Handler handler=new Handler(Looper.getMainLooper());
  Runnable tick=new Runnable(){public void run(){render();handler.postDelayed(this,1000);}};
- protected void onResume(){super.onResume();tick.run();}
- protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
+ protected void onResume(){super.onResume();tick.run();updates.resume();}
+ protected void onPause(){updates.pause();handler.removeCallbacks(tick);super.onPause();}
 }
