@@ -52,7 +52,7 @@ jobs:
           sleep 5
           adb shell am force-stop app.price.bell
           trap "adb logcat -b crash -d | tail -50" EXIT
-          adb shell am start -W -n app.price.bell/.Main
+          adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
           python3 - <<'PY'
           import xml.etree.ElementTree as ET,subprocess,re,time
           def tap(labels):
@@ -73,11 +73,12 @@ jobs:
           PY
           sleep 8
           adb shell dumpsys package app.price.bell | grep 'versionName=1.5'
+          adb shell am force-stop com.google.android.packageinstaller
           adb shell input keyevent 3
           adb shell am force-stop app.price.bell
           sleep 2
           adb shell wm size 1080x3000
-          adb shell am start -W -n app.price.bell/.Main
+          adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
           sleep 5
           adb shell pidof app.price.bell
           adb shell uiautomator dump /sdcard/after.xml
