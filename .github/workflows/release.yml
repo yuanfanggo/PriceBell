@@ -31,6 +31,8 @@ jobs:
           "$B/aapt" package -f -M AndroidManifest.xml -S res -I "$J" -F base.apk --version-code "$code" --version-name "1.$GITHUB_RUN_NUMBER" --replace-version
           javac --release 8 -encoding UTF-8 -d search-tests StockSearch.java tests/SearchTest.java
           java -ea -cp search-tests app.price.bell.SearchTest
+          javac --release 8 -encoding UTF-8 -d search-tests Amount.java MarketHours.java tests/RulesTest.java
+          java -ea -cp search-tests app.price.bell.RulesTest
           javac --release 8 -encoding UTF-8 -classpath "$J" -d out *.java
           "$B/d8" --min-api 26 --lib "$J" out/app/price/bell/*.class
           zip -q base.apk classes.dex

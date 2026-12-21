@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 public class Watch extends Service {
  static volatile boolean running;
  static String currency(String s){return s.startsWith("hk")?"港元":s.startsWith("us")?"美元":"元";}
- static String plan(String[] r){return r[0].substring(2)+"  "+r[1]+" "+r[3]+" 股  "+(r[1].equals("买入")?"≤ ":"≥ ")+r[2]+" "+currency(r[0]);}
+ static String plan(String[] r){return r[0].substring(2)+"  "+r[1]+" "+r[3]+" 股  "+(r[1].equals("买入")?"≤ ":"≥ ")+r[2]+" "+currency(r[0])+(r.length>4?" · 金额 "+r[4]+" "+currency(r[0]):"");}
  static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
  static void channels(Context c){
  NotificationChannel a=new NotificationChannel("alarm","到价响铃",4);
@@ -30,14 +30,43 @@ public class Watch extends Service {
  SharedPreferences p;
  public IBinder onBind(Intent i){return null;}
  public void onCreate(){super.onCreate();channels(this);p=getSharedPreferences("rules",0);
- startForeground(1,note(this,"到价铃正在监测","每约 10 秒查询一次",false));running=true;
- worker.scheduleWithFixedDelay(this::poll,0,10,TimeUnit.SECONDS);}
- public int onStartCommand(Intent i,int f,int id){return START_STICKY;}
+ startForeground(1,note(this,"到价铃正在监测","仅交易时段查询行情",false));running=true;
+ }
+ ScheduledFuture<?> next;
+ boolean sleeping;
+ private synchronized void schedule(long millis){
+     if(worker.isShutdown())return;
+     if(next!=null)next.cancel(false);
+     next=worker.schedule(()->{
+         boolean idle=false;
+         try{idle=poll();}finally{
+             schedule(idle?60000-System.currentTimeMillis()%60000:10000);
+         }
+     },millis,TimeUnit.MILLISECONDS);
+ }
+ public int onStartCommand(Intent i,int f,int id){schedule(0);return START_STICKY;}
  public void onDestroy(){running=false;worker.shutdownNow();super.onDestroy();}
- void poll(){
+ boolean poll(){
  Set<String> ids=new LinkedHashSet<>();
  for(String k:p.getAll().keySet())if(k.startsWith("r")&&p.getBoolean("a"+k,false))ids.add(p.getString(k,"").split(",")[0]);
- if(ids.isEmpty()){ui.post(()->{if(!worker.isShutdown())stopSelf();});return;}
+ if(ids.isEmpty()){
+     ui.post(()->{
+         if(worker.isShutdown())return;
+         for(String k:p.getAll().keySet())if(k.startsWith("r")&&p.getBoolean("a"+k,false))return;
+         stopSelf();
+     });
+     return true;
+ }
+ java.time.Instant now=java.time.Instant.now();
+ ids.removeIf(id->!MarketHours.open(id,now));
+ if(ids.isEmpty()){
+     if(!sleeping)ui.post(()->{
+         if(!worker.isShutdown())manager(this).notify(1,note(this,"到价铃 · 等待开市","休市期间不请求行情，开市自动恢复",false));
+     });
+     sleeping=true;
+     return true;
+ }
+ sleeping=false;
  Map<String,Quote> data=new HashMap<>();
  try{
  HttpURLConnection h=(HttpURLConnection)new URL("https://qt.gtimg.cn/q="+String.join(",",ids)).openConnection();
@@ -59,5 +88,7 @@ public class Watch extends Service {
  e.putBoolean("a"+k,false).putBoolean("f"+k,true);}}
  e.apply();}
  manager(this).notify(1,note(this,"到价铃 · "+valid+" 条有效报价",java.time.LocalTime.now().withNano(0)+" 已查询，点击查看详情",false));
- });}
+ });
+ return false;
+ }
 }
