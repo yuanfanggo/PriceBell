@@ -1,0 +1,18 @@
+name: Publish signed PriceBell v1.0
+on:
+  push:
+    branches: [publish-pricebell-v1]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "742e1e76a94283a30c0bc52dddd4c209f836a0c30c9a3c6922ccac13ce5325a9  PriceBell.apk" | sha256sum -c
+          gh release create v1.0 PriceBell.apk --target 5dd2492fab2947a9993629bbafbc37750e2dfc18 --title '到价铃 PriceBell v1.0' --notes-file release.md
