@@ -89,7 +89,7 @@ public class Main extends Activity {
  getWindow().setStatusBarColor(ink);ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(0xffeef4f4);root=group(null,false);root.setPadding(dp(16),dp(10),dp(16),dp(32));scroll.addView(root);setContentView(scroll);
  LinearLayout top=group(root,false);box(top,ink,18);
  label(top,"到价铃",27,-1);status=label(top,"",15,0xff79f1cf);
- label(top,"腾讯行情  /  开市约 10 秒刷新  /  仅提醒，不下单",13,0xffc0d4db);
+ label(top,"多源行情  /  开市约 10 秒刷新  /  仅提醒，不下单",13,0xffc0d4db);
  LinearLayout actions=group(root,true);
  btn(actions,"试响",v->testSound());
  btn(actions,"停止响铃",v->stopSound());
@@ -149,7 +149,7 @@ public class Main extends Activity {
  start();warn("已添加，开市时自动查询");});
  box(save,green,12);save.setTextColor(-1);
  CheckBox delay=new CheckBox(this);delay.setText("接受延时报价（最多 20 分钟）");delay.setChecked(p.getBoolean("delay",false));delay.setOnCheckedChangeListener((v,b)->p.edit().putBoolean("delay",b).apply());add(root,delay);
- label(root,"默认跳过超过 2 分钟的报价。港美股可能延时。请允许后台运行，重启后打开应用恢复监测。",13,grey);
+ label(root,"默认跳过超过 2 分钟的报价。港美股优先取较新报价，美股过期时尝试 Nasdaq。请允许后台运行，重启后打开应用恢复监测。",13,grey);
  updates=new Updates(this,btn(root,"检查更新",null));
  label(root,"我的提醒",20,ink);list=group(root,false);render();
  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},5);

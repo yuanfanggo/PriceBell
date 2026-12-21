@@ -46,6 +46,7 @@ public class Watch extends Service {
  }
  public int onStartCommand(Intent i,int f,int id){schedule(0);return START_STICKY;}
  public void onDestroy(){running=false;worker.shutdownNow();super.onDestroy();}
+ final Feeds feeds=new Feeds();
  boolean poll(){
  Set<String> ids=new LinkedHashSet<>();
  for(String k:p.getAll().keySet())if(k.startsWith("r")&&p.getBoolean("a"+k,false))ids.add(p.getString(k,"").split(",")[0]);
@@ -67,21 +68,16 @@ public class Watch extends Service {
      return true;
  }
  sleeping=false;
- Map<String,Quote> data=new HashMap<>();
- try{
- HttpURLConnection h=(HttpURLConnection)new URL("https://qt.gtimg.cn/q="+String.join(",",ids)).openConnection();
- h.setConnectTimeout(5000);h.setReadTimeout(6000);h.setUseCaches(false);
- try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"GBK"))){
- String s;while((s=in.readLine())!=null)for(String id:ids)if(s.startsWith("v_"+id+"="))try{data.put(id,new Quote(id,s,System.currentTimeMillis()/1000));}catch(Exception ignored){}
- }finally{h.disconnect();}
- }catch(Exception ignored){}
+ Map<String,Quote> data=feeds.read(ids);
  ui.post(()->{
  if(worker.isShutdown())return;
  int valid=0;
  for(String k:p.getAll().keySet())if(k.startsWith("r")&&p.getBoolean("a"+k,false)){
  String[] r=p.getString(k,"").split(",");if(!ids.contains(r[0]))continue;
- Quote q=data.get(r[0]);boolean ok=q!=null&&q.fresh(p.getBoolean("delay",false));
- String msg=q==null?"查询失败，请核对代码或网络":q.label+(ok?(q.age>120?" · 延时":""):" · 休市或时间异常，跳过");
+ Quote q=data.get(r[0]);
+ if(q!=null)q.age=System.currentTimeMillis()/1000-q.stamp;
+ boolean ok=q!=null&&q.fresh(p.getBoolean("delay",false));
+ String msg=q==null?"查询失败，请核对代码或网络":q.label+" · 查询时 "+q.elapsed()+(ok?(q.age>120?" · 延时":""):" · 报价过旧或时间异常，未触发");
  SharedPreferences.Editor e=p.edit().putString("q"+k,msg);
  if(ok){valid++;if(q.hit(r[1],r[2])){
  alert(this,Integer.parseInt(k.substring(1)),"到价 · "+plan(r),msg);
