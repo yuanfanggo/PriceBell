@@ -4,3 +4,13 @@ Android 8+，允许通知后先试响。按股票代码添加条件，核对返�
 安装 JDK 21、ECJ 3.38、Android SDK 35、build-tools 35 和 zip。设置 BUILD_TOOLS 为构建工具目录，ANDROID_JAR 为平台 android.jar 路径，ECJ 为编译器 jar 路径，KEY 为自己的签名 keystore 路径，PASSFILE 为其密码文件路径（密钥与库使用相同密码）。执行 bash build.sh。签名不同需卸载旧版，卸载会清除数据。
 ## 测试
 用 javac -d testout Quote.java tests/Test.java 编译，然后 java -ea -cp testout app.price.bell.Test quotes.txt。quotes.txt 为腾讯接口返回的至少四行有效股票数据，需从 GBK 转为 UTF-8。
+
+## 自动发布
+
+[下载最新版 APK](https://github.com/yuanfanggo/PriceBell/releases/latest/download/PriceBell.apk) · [构建记录](https://github.com/yuanfanggo/PriceBell/actions/workflows/release.yml)
+
+每次推送到 main 后，工作流编译该次推送的最终提交。也可在 Actions 选择 main 手动运行。版本名为 1.N，versionCode 为 N + 1，N 是该工作流的运行编号。请保留工作流路径和运行历史。重新运行同一次构建沿用原版本号。失败后可选择 Re-run all jobs。
+
+仅在仓库的 Actions Secrets 中设置 PRICEBELL_SIGNING，值为原签名库密码、英文冒号及单行 Base64 签名库数据。请离线备份并严格控制仓库写权限。签名任务验证 v1.0 证书，校验失败不会发布。不要把密钥、密码或 Secret 文件提交到 Git。
+
+从 v1.0 升级请直接打开新 APK 覆盖安装。用其他密钥自行签名的版本无法直接切换到此发布版。

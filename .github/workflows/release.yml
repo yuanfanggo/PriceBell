@@ -1,0 +1,93 @@
+name: PriceBell APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile Android app
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          B="$ANDROID_HOME/build-tools/35.0.0"
+          J="$ANDROID_HOME/platforms/android-35/android.jar"
+          if [[ ! -x "$B/aapt" || ! -f "$J" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          code=$((GITHUB_RUN_NUMBER + 1))
+          mkdir -p out
+          "$B/aapt" package -f -M AndroidManifest.xml -S res -I "$J" -F base.apk --version-code "$code" --version-name "1.$GITHUB_RUN_NUMBER" --replace-version
+          javac --release 8 -encoding UTF-8 -classpath "$J" -d out *.java
+          "$B/d8" --min-api 26 --lib "$J" out/app/price/bell/*.class
+          zip -q base.apk classes.dex
+          "$B/zipalign" -f 4 base.apk aligned.apk
+          "$B/aapt" dump badging aligned.apk > metadata.txt
+          grep -F "package: name='app.price.bell' versionCode='$code' versionName='1.$GITHUB_RUN_NUMBER'" metadata.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: aligned.apk
+          overwrite: true
+          retention-days: 3
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - name: Sign and verify original certificate
+        env:
+          SIGNING: ${{ secrets.PRICEBELL_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SIGNING" ]]; then
+            echo "::error::Configure PRICEBELL_SIGNING in repository Actions secrets and re-run all jobs."
+            exit 1
+          fi
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s' "${SIGNING%%:*}" > "$dir/pass"
+          printf '%s' "${SIGNING#*:}" | base64 -d > "$dir/key"
+          unset SIGNING
+          B="$ANDROID_HOME/build-tools/35.0.0"
+          "$B/apksigner" sign --ks "$dir/key" --ks-pass file:"$dir/pass" --out PriceBell.apk aligned.apk
+          "$B/apksigner" verify --print-certs PriceBell.apk > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 4024f67c0083c61688bffba4154f59004fbc2daa4a938436f7c66ff3bffb6997' cert.txt
+          test "$(grep -c 'certificate SHA-256 digest:' cert.txt)" = 1
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="v1.$GITHUB_RUN_NUMBER"
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          args=()
+          if [[ "$latest" =~ ^v1\.([0-9]+)$ ]] && (( BASH_REMATCH[1] >= GITHUB_RUN_NUMBER )); then
+            args+=(--latest=false)
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" -p PriceBell.apk -D existing
+            cmp existing/PriceBell.apk PriceBell.apk
+            exit 0
+          fi
+          echo '下载 PriceBell.apk，Android 8.0 及以上可直接覆盖安装。请勿卸载旧版，以保留提醒设置。' > notes.md
+          echo >> notes.md
+          echo "SHA-256 $(sha256sum PriceBell.apk | cut -d' ' -f1)" >> notes.md
+          gh release create "$tag" PriceBell.apk --target "$GITHUB_SHA" --title "到价铃 PriceBell $tag" --notes-file notes.md "${args[@]}"

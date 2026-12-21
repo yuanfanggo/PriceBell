@@ -9,3 +9,4 @@ testout/
 *.p12
 pass
 local.properties
+PRICEBELL_SIGNING*
