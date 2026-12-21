@@ -44,11 +44,14 @@ jobs:
         timeout-minutes: 3
         run: |
           adb shell input keyevent 82
-          for v in 2 3; do
+          for v in 2 4; do
             curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.$v/PriceBell.apk" -o app.apk
             adb install -r app.apk
           done
           adb shell appops set app.price.bell REQUEST_INSTALL_PACKAGES allow
+          sleep 5
+          adb shell am force-stop app.price.bell
+          trap "adb logcat -b crash -d | tail -50" EXIT
           adb shell am start -W -n app.price.bell/.Main
           python3 - <<'PY'
           import xml.etree.ElementTree as ET,subprocess,re,time
@@ -69,9 +72,9 @@ jobs:
           tap(['update','install','更新','安装'])
           PY
           sleep 8
-          adb shell dumpsys package app.price.bell | grep 'versionName=1.4'
+          adb shell dumpsys package app.price.bell | grep 'versionName=1.5'
           adb shell am start -W -n app.price.bell/.Main
           sleep 5
           adb shell pidof app.price.bell
           adb shell uiautomator dump /sdcard/after.xml
-          adb exec-out cat /sdcard/after.xml | grep -o '当前 v1.4[^"]*'
+          adb exec-out cat /sdcard/after.xml | grep -o '当前 v1.5[^"]*'
