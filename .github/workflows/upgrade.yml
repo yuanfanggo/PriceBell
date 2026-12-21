@@ -44,56 +44,24 @@ jobs:
         timeout-minutes: 3
         run: |
           adb shell input keyevent 82
-          for v in 2 4; do
-            curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.$v/PriceBell.apk" -o app.apk
-            adb install -r app.apk
-          done
-          adb shell appops set app.price.bell REQUEST_INSTALL_PACKAGES allow
-          sleep 5
-          adb shell am force-stop app.price.bell
-          trap "adb logcat -b crash -d | tail -50" EXIT
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.6/PriceBell.apk" -o app.apk
+          adb install -r app.apk
+          adb shell cmd notification set_dnd none
+          sleep 3
           adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
           python3 - <<'PY'
           import xml.etree.ElementTree as ET,subprocess,re,time
-          def tap(labels):
-              for _ in range(5):
-                  time.sleep(3)
-                  subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'])
-                  data=subprocess.check_output(['adb','exec-out','cat','/sdcard/ui.xml'])
-                  nodes=list(ET.fromstring(data).iter('node'))
-                  print([n.get('text') for n in nodes if n.get('text')],flush=True)
-                  for node in nodes:
-                      if node.get('text','').lower() in labels:
-                          l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
-                          subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
-                          return
-              raise RuntimeError(labels)
-          tap(['下载安装'])
-          tap(['update','install','更新','安装'])
-          PY
-          sleep 8
-          adb shell dumpsys package app.price.bell | grep 'versionName=1.5'
-          adb shell am force-stop com.google.android.packageinstaller
-          adb shell input keyevent 3
-          adb shell am force-stop app.price.bell
-          sleep 2
-          adb shell wm size 1080x3000
-          adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
-          sleep 5
-          adb shell pidof app.price.bell
-          adb shell uiautomator dump /sdcard/after.xml
-          adb exec-out cat /sdcard/after.xml > after.xml
-          grep -o "直接输入股数" after.xml
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET,subprocess,re,time
-          fields=[n for n in ET.parse('after.xml').iter('node') if n.get('class')=='android.widget.EditText']
-          for n,value in zip(fields[1:],['12.34','10000']):
-              l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+          def screen(expect):
+              time.sleep(2)
+              subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],check=True)
+              nodes=list(ET.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/ui.xml'])).iter('node'))
+              print([n.get('text') for n in nodes if n.get('text')][:12],flush=True)
+              assert any(expect in n.get('text','') for n in nodes),expect
+              return nodes
+          nodes=screen('勿扰已开启')
+          for name,expected in [('试响','已发送试响通知'),('停止响铃','已停止响铃'),('停止响铃','当前没有响铃'),('恢复监测','没有启用的规则')]:
+              node=next(n for n in nodes if n.get('text')==name)
+              l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
               subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
-              subprocess.run(['adb','shell','input','text',value],check=True)
-              subprocess.run(['adb','shell','input','keyevent','111'])
-              time.sleep(1)
+              nodes=screen(expected)
           PY
-          adb shell uiautomator dump /sdcard/amount.xml
-          adb exec-out cat /sdcard/amount.xml > amount.xml
-          grep -o '预计 810 股[^"]*' amount.xml
