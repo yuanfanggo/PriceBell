@@ -1,0 +1,35 @@
+name: Android upgrade smoke test
+on:
+  push:
+    branches: [verify-upgrades]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Prepare emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Boot Android 30 and upgrade releases
+        run: |
+          set -eu
+          image='system-images;android-30;default;x86_64'
+          sdkmanager "$image"
+          echo no | avdmanager create avd -n test -k "$image"
+          emulator -avd test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
+          adb shell input keyevent 82
+          for v in 0 1; do
+            curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.$v/PriceBell.apk" -o app.apk
+            adb install -r app.apk
+            adb shell am start -W -n app.price.bell/.Main
+            sleep 3
+            adb shell pidof app.price.bell
+            adb shell dumpsys package app.price.bell | grep "versionName=1.$v"
+          done
