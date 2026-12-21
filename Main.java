@@ -77,10 +77,27 @@ public class Main extends Activity {
  btn(controls,active?"暂停":"重新启用",v->{if(!active&&!ready())return;p.edit().putBoolean("a"+k,!active).putBoolean("f"+k,false).apply();if(!active)start();else render();});
  btn(controls,"删除",v->new AlertDialog.Builder(this).setMessage("删除这条提醒？").setPositiveButton("删除",(d,i)->{p.edit().remove(k).remove("a"+k).remove("f"+k).remove("q"+k).apply();render();}).setNegativeButton("取消",null).show());
  }}
+ // An APK replacement stops the foreground service. Restore enabled rules on first launch.
+ private void resumeAfterUpgrade(){
+     try {
+         int current=getPackageManager().getPackageInfo(getPackageName(),0).versionCode;
+         if(p.getInt("installedVersion",0)>=current)return;
+         if(!Watch.running && Watch.manager(this).areNotificationsEnabled()
+                 && Watch.manager(this).getNotificationChannel("alarm").getImportance()!=0){
+             for(String k:p.getAll().keySet()){
+                 if(k.startsWith("ar") && p.getBoolean(k,false) && p.contains(k.substring(1))){
+                     start();
+                     break;
+                 }
+             }
+         }
+         p.edit().putInt("installedVersion",current).apply();
+     } catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+ }
  Updates updates; Suggestions suggestions;
  protected void onDestroy(){if(updates!=null)updates.close();if(suggestions!=null)suggestions.close();super.onDestroy();}
  Handler handler=new Handler(Looper.getMainLooper());
  Runnable tick=new Runnable(){public void run(){render();handler.postDelayed(this,1000);}};
- protected void onResume(){super.onResume();tick.run();updates.resume();}
+ protected void onResume(){super.onResume();resumeAfterUpgrade();tick.run();updates.resume();}
  protected void onPause(){updates.pause();handler.removeCallbacks(tick);super.onPause();}
 }
