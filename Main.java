@@ -35,8 +35,10 @@ public class Main extends Activity {
  btn(actions,"恢复监测",v->{if(ready())start();});
  LinearLayout form=group(root,false);box(form,-1,16);label(form,"新建到价提醒",19,ink);
  LinearLayout row=group(form,true);Spinner market=select(row,"沪深 A 股","港股","美股"),side=select(row,"买入 ≤","卖出 ≥");
- EditText code=input(form,"代码，如 600519、00700、AAPL",0x1001);
+ EditText code=input(form,"公司名、拼音首字母或代码",0x80001);
+ LinearLayout matches=group(form,false);
  LinearLayout fields=group(form,true);EditText price=input(fields,"目标价",8194),qty=input(fields,"数量（股）",2);
+ suggestions=new Suggestions(this,market,code,price,matches);
  label(form,"按当地货币计价，达到或越过目标即提醒一次",13,grey);
  Button save=btn(form,"添加并开始监测",v->{
  if(!ready())return;
@@ -44,7 +46,7 @@ public class Main extends Activity {
  if(m==0&&s.matches("[603][0-9]{5}"))s=(s.startsWith("6")?"sh":"sz")+s;
  else if(m==1&&s.matches("[0-9]{1,5}"))s="hk"+String.format(Locale.US,"%05d",Integer.parseInt(s));
  else if(m==2&&s.matches("[A-Z]{1,6}"))s="us"+s;
- else{warn("请核对市场和股票代码");return;}
+ else{warn("请点选搜索结果，或核对市场和代码");return;}
  String t=price.getText().toString(),n=qty.getText().toString();
  if(!t.matches("[0-9]{1,8}([.][0-9]{1,6})?")||new BigDecimal(t).signum()<=0||!n.matches("[1-9][0-9]{0,8}")){warn("请输入正数价格和整数股数");return;}
  if(list.getChildCount()>=30){warn("最多保存 30 条，请先删除旧规则");return;}
@@ -74,6 +76,8 @@ public class Main extends Activity {
  btn(controls,active?"暂停":"重新启用",v->{if(!active&&!ready())return;p.edit().putBoolean("a"+k,!active).putBoolean("f"+k,false).apply();if(!active)start();else render();});
  btn(controls,"删除",v->new AlertDialog.Builder(this).setMessage("删除这条提醒？").setPositiveButton("删除",(d,i)->{p.edit().remove(k).remove("a"+k).remove("f"+k).remove("q"+k).apply();render();}).setNegativeButton("取消",null).show());
  }}
+ Suggestions suggestions;
+ protected void onDestroy(){if(suggestions!=null)suggestions.close();super.onDestroy();}
  Handler handler=new Handler(Looper.getMainLooper());
  Runnable tick=new Runnable(){public void run(){render();handler.postDelayed(this,1000);}};
  protected void onResume(){super.onResume();tick.run();}
