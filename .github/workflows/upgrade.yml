@@ -22,10 +22,10 @@ jobs:
           sdkmanager "$image"
           echo no | avdmanager create avd -n test -k "$image"
           emulator -avd test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
-          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
+          timeout 150 adb wait-for-device || { tail -50 /tmp/emulator.log; exit 1; }
+          for i in {1..60}; do adb shell getprop sys.boot_completed | grep -q 1 && break; sleep 2; done
           adb shell input keyevent 82
-          for v in 0 1; do
+          for v in 0 1 2; do
             curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.$v/PriceBell.apk" -o app.apk
             adb install -r app.apk
             adb shell am start -W -n app.price.bell/.Main
@@ -33,3 +33,19 @@ jobs:
             adb shell pidof app.price.bell
             adb shell dumpsys package app.price.bell | grep "versionName=1.$v"
           done
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb pull /sdcard/ui.xml .
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET,subprocess,re
+          node=next(n for n in ET.parse('ui.xml').iter('node') if n.get('class')=='android.widget.EditText')
+          l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+          PY
+          adb shell input text AAPL
+          sleep 8
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb pull /sdcard/ui.xml .
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          print([n.get('text') for n in ET.parse('ui.xml').iter('node') if n.get('text')])
+          PY
