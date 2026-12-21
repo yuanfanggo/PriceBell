@@ -44,27 +44,34 @@ jobs:
         timeout-minutes: 3
         run: |
           adb shell input keyevent 82
-          for v in 0 1 2; do
+          for v in 2 3; do
             curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.$v/PriceBell.apk" -o app.apk
             adb install -r app.apk
-            adb shell am start -W -n app.price.bell/.Main
-            sleep 3
-            adb shell pidof app.price.bell
-            adb shell dumpsys package app.price.bell | grep "versionName=1.$v"
           done
-          adb shell uiautomator dump /sdcard/ui.xml
-          adb pull /sdcard/ui.xml .
+          adb shell appops set app.price.bell REQUEST_INSTALL_PACKAGES allow
+          adb shell am start -W -n app.price.bell/.Main
           python3 - <<'PY'
-          import xml.etree.ElementTree as ET,subprocess,re
-          node=next(n for n in ET.parse('ui.xml').iter('node') if n.get('class')=='android.widget.EditText')
-          l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
-          subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+          import xml.etree.ElementTree as ET,subprocess,re,time
+          def tap(labels):
+              for _ in range(5):
+                  time.sleep(3)
+                  subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'])
+                  data=subprocess.check_output(['adb','exec-out','cat','/sdcard/ui.xml'])
+                  nodes=list(ET.fromstring(data).iter('node'))
+                  print([n.get('text') for n in nodes if n.get('text')],flush=True)
+                  for node in nodes:
+                      if node.get('text','').lower() in labels:
+                          l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                          subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+                          return
+              raise RuntimeError(labels)
+          tap(['下载安装'])
+          tap(['update','install','更新','安装'])
           PY
-          adb shell input text AAPL
           sleep 8
-          adb shell uiautomator dump /sdcard/ui.xml
-          adb pull /sdcard/ui.xml .
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          print([n.get('text') for n in ET.parse('ui.xml').iter('node') if n.get('text')])
-          PY
+          adb shell dumpsys package app.price.bell | grep 'versionName=1.4'
+          adb shell am start -W -n app.price.bell/.Main
+          sleep 5
+          adb shell pidof app.price.bell
+          adb shell uiautomator dump /sdcard/after.xml
+          adb exec-out cat /sdcard/after.xml | grep -o '当前 v1.4[^"]*'
