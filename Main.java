@@ -19,6 +19,67 @@ public class Main extends Activity {
  EditText input(LinearLayout l,String hint,int type){EditText v=new EditText(this);v.setHint(hint);v.setTextSize(16);v.setSingleLine();v.setInputType(type);add(l,v);return v;}
  Spinner select(LinearLayout l,String... values){Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);s.setMinimumHeight(dp(48));add(l,s);return s;}
  void warn(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
+ TextView feedback,soundInfo;
+ long testUntil;
+ void report(String text){
+     feedback.setVisibility(View.VISIBLE);
+     feedback.setText(text);
+ }
+ void audioStatus(){
+     NotificationManager nm=Watch.manager(this);
+     NotificationChannel channel=nm.getNotificationChannel("alarm");
+     int mode=nm.getCurrentInterruptionFilter();
+     String message="";
+     if(mode==NotificationManager.INTERRUPTION_FILTER_NONE)message="勿扰已开启 · 全部静音，试响可能无声。";
+     else if(mode==NotificationManager.INTERRUPTION_FILTER_PRIORITY || mode==NotificationManager.INTERRUPTION_FILTER_ALARMS)
+         message="勿扰已开启 · 声音和振动可能被拦截。可在设置中允许到价铃。";
+     if(!nm.areNotificationsEnabled()||channel.getImportance()==0)message+="通知已关闭，请开启通知。";
+     else if(channel.getSound()==null || channel.getImportance()<3)message+="到价通知已静音。";
+     if(getSystemService(android.media.AudioManager.class).getStreamVolume(android.media.AudioManager.STREAM_ALARM)==0)
+         message+="闹钟音量为零。";
+     soundInfo.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);
+     soundInfo.setText(message);
+ }
+ void openSettings(boolean channel){
+     Intent intent=channel?new Intent("android.settings.CHANNEL_NOTIFICATION_SETTINGS")
+         .putExtra("android.provider.extra.APP_PACKAGE",getPackageName())
+         .putExtra("android.provider.extra.CHANNEL_ID","alarm"):
+         new Intent("android.settings.ZEN_MODE_SETTINGS");
+     try{startActivity(intent);}catch(ActivityNotFoundException | SecurityException e){
+         try{startActivity(new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS));}
+         catch(RuntimeException ignored){warn("请在系统设置中搜索勿扰模式");}
+     }
+ }
+ void testSound(){
+     audioStatus();
+     if(!ready()){report("试响未发送，请允许通知后重试");return;}
+     Watch.manager(this).cancel(2);
+     Watch.alert(this,2,"到价铃 · 试响","点击通知或按停止响铃");
+     testUntil=SystemClock.elapsedRealtime()+60000;
+     report("已发送试响通知 · 最长 60 秒，可点停止响铃");
+ }
+ void stopSound(){
+     NotificationManager nm=Watch.manager(this);
+     int count=0;
+     for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications()){
+         if(n.getId()!=1){nm.cancel(n.getId());count++;}
+     }
+     nm.cancel(2);
+     report(count==0 && testUntil==0?"当前没有响铃中的通知":"已停止响铃 · 监测设置不变");
+     testUntil=0;
+ }
+ void restore(){
+     int count=0,open=0;
+     for(String k:p.getAll().keySet())if(k.startsWith("r")&&p.getBoolean("a"+k,false)){
+         count++;
+         if(MarketHours.open(p.getString(k,"").split(",")[0],java.time.Instant.now()))open++;
+     }
+     if(count==0){report("没有启用的规则，请添加提醒或点击重新启用");return;}
+     if(!ready()){report("请开启通知后再恢复监测");return;}
+     boolean running=Watch.running;
+     start();
+     report((running?"监测已在运行":"已请求恢复监测")+" · "+count+" 条启用"+(open==0?"，休市中，等待开市":"，开市股票正在查询"));
+ }
  boolean ready(){
  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},5);warn("请允许通知后再试");return false;}
  if(!Watch.manager(this).areNotificationsEnabled()||Watch.manager(this).getNotificationChannel("alarm").getImportance()==0){warn("请在系统设置开启到价通知");startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE",getPackageName()));return false;}
@@ -30,9 +91,15 @@ public class Main extends Activity {
  label(top,"到价铃",27,-1);status=label(top,"",15,0xff79f1cf);
  label(top,"腾讯行情  /  开市约 10 秒刷新  /  仅提醒，不下单",13,0xffc0d4db);
  LinearLayout actions=group(root,true);
- btn(actions,"试响",v->{if(ready())Watch.alert(this,2,"到价铃 · 试响","点击通知或按停止响铃");});
- btn(actions,"停止响铃",v->{for(android.service.notification.StatusBarNotification n:Watch.manager(this).getActiveNotifications())if(n.getId()!=1)Watch.manager(this).cancel(n.getId());});
- btn(actions,"恢复监测",v->{if(ready())start();});
+ btn(actions,"试响",v->testSound());
+ btn(actions,"停止响铃",v->stopSound());
+ btn(actions,"恢复监测",v->restore());
+ feedback=label(root,"",15,green);
+ feedback.setVisibility(View.GONE);
+ soundInfo=label(root,"",14,0xff8a4900);
+ LinearLayout settings=group(root,true);
+ btn(settings,"到价通知设置",v->openSettings(true));
+ btn(settings,"勿扰设置",v->openSettings(false));
  LinearLayout form=group(root,false);box(form,-1,16);label(form,"新建到价提醒",19,ink);
  LinearLayout row=group(form,true);Spinner market=select(row,"沪深 A 股","港股","美股"),side=select(row,"买入 ≤","卖出 ≥");
  EditText code=input(form,"公司名、拼音首字母或代码",0x80001);
@@ -125,7 +192,7 @@ public class Main extends Activity {
  Updates updates; Suggestions suggestions;
  protected void onDestroy(){if(updates!=null)updates.close();if(suggestions!=null)suggestions.close();super.onDestroy();}
  Handler handler=new Handler(Looper.getMainLooper());
- Runnable tick=new Runnable(){public void run(){render();handler.postDelayed(this,1000);}};
- protected void onResume(){super.onResume();resumeAfterUpgrade();tick.run();updates.resume();}
+ Runnable tick=new Runnable(){public void run(){if(testUntil>0 && SystemClock.elapsedRealtime()>=testUntil){testUntil=0;if(feedback.getText().toString().startsWith("已发送试响"))report("试响已结束");}render();handler.postDelayed(this,1000);}};
+ protected void onResume(){super.onResume();audioStatus();resumeAfterUpgrade();tick.run();updates.resume();}
  protected void onPause(){updates.pause();handler.removeCallbacks(tick);super.onPause();}
 }
