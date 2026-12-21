@@ -73,8 +73,26 @@ jobs:
           PY
           sleep 8
           adb shell dumpsys package app.price.bell | grep 'versionName=1.5'
+          adb shell input keyevent 3
+          adb shell am force-stop app.price.bell
+          sleep 2
+          adb shell wm size 1080x3000
           adb shell am start -W -n app.price.bell/.Main
           sleep 5
           adb shell pidof app.price.bell
           adb shell uiautomator dump /sdcard/after.xml
-          adb exec-out cat /sdcard/after.xml | grep -o '当前 v1.5[^"]*'
+          adb exec-out cat /sdcard/after.xml > after.xml
+          grep -o "直接输入股数" after.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET,subprocess,re,time
+          fields=[n for n in ET.parse('after.xml').iter('node') if n.get('class')=='android.widget.EditText']
+          for n,value in zip(fields[1:],['12.34','10000']):
+              l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+              subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
+              subprocess.run(['adb','shell','input','text',value],check=True)
+              subprocess.run(['adb','shell','input','keyevent','111'])
+              time.sleep(1)
+          PY
+          adb shell uiautomator dump /sdcard/amount.xml
+          adb exec-out cat /sdcard/amount.xml > amount.xml
+          grep -o '预计 810 股[^"]*' amount.xml
