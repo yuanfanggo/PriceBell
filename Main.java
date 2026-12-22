@@ -166,8 +166,10 @@ public class Main extends Activity {
  void render(){
  ArrayList<String> keys=new ArrayList<>();int count=0;
  for(String k:p.getAll().keySet())if(k.startsWith("r")){keys.add(k);if(p.getBoolean("a"+k,false))count++;}
- health.setText(RunLog.status(this));
- status.setText(Watch.running?"监测中   ·   "+count+" 条启用":count>0?"监测已停止，请点恢复监测":"暂无启用的提醒");
+ String info=RunLog.status(this);
+ if(!info.contentEquals(health.getText()))health.setText(info);
+ String summary=Watch.running?"监测中   ·   "+count+" 条启用":count>0?"监测已停止，请点恢复监测":"暂无启用的提醒";
+ if(!summary.contentEquals(status.getText()))status.setText(summary);
  String state=p.getAll().toString()+System.currentTimeMillis()/60000;if(last.equals(state))return;last=state;
  keys.sort((a,b)->Integer.compare(Integer.parseInt(b.substring(1)),Integer.parseInt(a.substring(1))));
  list.removeAllViews();if(keys.isEmpty())label(list,"添加第一条规则后，这里会显示行情和监测状态。",14,grey);
