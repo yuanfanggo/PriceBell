@@ -19,7 +19,7 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - name: Download system
-        timeout-minutes: 5
+        timeout-minutes: 9
         run: |
           sdkmanager "system-images;android-31;google_apis;x86_64" > /tmp/sdklog
       - name: Create device
@@ -28,7 +28,7 @@ jobs:
           find "$HOME" -name test.ini 2>/dev/null | head
           emulator -list-avds
       - name: Start emulator
-        timeout-minutes: 5
+        timeout-minutes: 9
         run: |
           adb start-server
           nohup emulator -avd test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -no-metrics </dev/null >/tmp/emulator.log 2>&1 &
@@ -41,15 +41,23 @@ jobs:
           tail -40 /tmp/emulator.log
           exit 1
       - name: Install and launch
-        timeout-minutes: 5
+        timeout-minutes: 9
         run: |
           adb shell input keyevent 82
-          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.11/PriceBell.apk" -o app.apk
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.12/PriceBell.apk" -o app.apk
           adb install -r app.apk
-          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.12/PriceBell.apk" -o new.apk
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.13/PriceBell.apk" -o new.apk
           adb install -r new.apk
-          adb shell dumpsys package app.price.bell | grep 'versionName=1.12'
-          adb shell wm size 1080x3800
+          adb shell dumpsys package app.price.bell | grep 'versionName=1.13'
+          adb root
+          adb wait-for-device
+          adb shell settings put global auto_time 0
+          adb shell settings put global stay_on_while_plugged_in 0
+          adb shell settings put system screen_off_timeout 600000
+          adb shell date -u 122202152026.00
+          adb shell date -u
+          adb shell wm size 1080x4200
+          trap "adb logcat -b crash -d | tail -30" EXIT
           sleep 8
           adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
           python3 - <<'PY'
@@ -72,20 +80,46 @@ jobs:
               tap(next(n for n in nodes if n.get('text','').startswith(name)))
               nodes=screen(expect)
 
-          nodes=screen('港股行情')
-          click('港股行情','加密保存')
-          tap(next(n for n in nodes if n.get('class')=='android.widget.EditText'))
-          time.sleep(2)
-          subprocess.run(['adb','shell','input','text','7'*40],check=True)
-          nodes=screen('加密保存')
-          time.sleep(1)
-          click('加密保存','密钥已加密保存')
-          subprocess.run(['adb','shell','am','force-stop','app.price.bell'])
-          subprocess.run(['adb','shell','am','start','-W','-n','app.price.bell/.Main'])
-          nodes=screen('中金财富已配置')
-          click('港股行情','已配置')
-          click('删除','删除本机密钥')
-          tap(next(n for n in nodes if n.get('text')=='删除' and n.get('resource-id')=='android:id/button1'))
-          nodes=screen('已删除密钥')
-          click('关闭','设置中金财富')
+          nodes=screen('监测健康')
+          for idx,value in enumerate(['600519','1','1000']):
+              tap([n for n in nodes if n.get('class')=='android.widget.EditText'][idx])
+              subprocess.run(['adb','shell','input','text',value],check=True)
+              subprocess.run(['adb','shell','input','keyevent','111'])
+              nodes=screen(value)
+          click('添加并开始监测','条启用')
+          def adb(*args):
+              return subprocess.check_output(['adb','shell',*args]).decode()
+          def lock(held):
+              time.sleep(3)
+              info=adb('dumpsys','power')
+              lines=[l for l in info.splitlines() if 'PriceBell:MarketWatch' in l and 'PARTIAL_WAKE_LOCK' in l]
+              print(adb('date','-u'),lines,flush=True)
+              assert bool(lines)==held
+          adb('input','keyevent','223')
+          lock(True)
+          time.sleep(101)
+          lock(True)
+          adb('input','keyevent','224')
+          adb('input','keyevent','82')
+          lock(False)
+          nodes=screen('运行日志')
+          click('运行日志','熄屏增强')
+          click('关闭','监测健康')
+          click('监测健康','最长间隔')
+          click('锁屏增强','锁屏增强')
+          click('关闭','监测健康')
+          adb('input','keyevent','223')
+          lock(False)
+          adb('input','keyevent','224')
+          adb('input','keyevent','82')
+          nodes=screen('监测健康')
+          click('监测健康','最长间隔')
+          click('锁屏增强','锁屏增强')
+          click('关闭','监测健康')
+          adb('input','keyevent','223')
+          lock(True)
+          adb('date','-u','122204102026.00')
+          time.sleep(7)
+          lock(False)
+          print('PASS: screen-off renewal, wake release, power toggle and midday break')
           PY
