@@ -75,7 +75,51 @@ final class Feeds {
         return h;
     }
 
-    Map<String,Quote> read(Set<String> ids) {
+    private int hkCursor;
+    private long hkRetryAt,revision=-1;
+    String hkStatus="";
+
+    private void hongKong(Set<String> ids,Map<String,Quote> data,String key,long version)
+            throws InterruptedException {
+        if(revision!=version){
+            revision=version;
+            hkRetryAt=0;
+            hkStatus="";
+        }
+        if(key==null || now()<hkRetryAt)return;
+        List<String> symbols=new ArrayList<>();
+        for(String id:ids)if(id.matches("hk[0-9]{5}"))symbols.add(id);
+        if(symbols.isEmpty())return;
+        Collections.rotate(symbols,-(hkCursor%symbols.size()));
+        List<Callable<Quote>> tasks=new ArrayList<>();
+        for(String id:symbols.subList(0,Math.min(3,symbols.size())))tasks.add(()->HkFeed.get(id,key));
+        hkCursor=(hkCursor+tasks.size())%symbols.size();
+        List<Future<Quote>> results=pool.invokeAll(tasks,3500,TimeUnit.MILLISECONDS);
+        int hits=0;
+        boolean denied=false;
+        for(int i=0;i<results.size();i++){
+            try{
+                Quote q=results.get(i).get();
+                data.put(symbols.get(i),q);
+                hits++;
+            }catch(ExecutionException e){
+                if(e.getCause() instanceof HkFeed.InvalidKey)denied=true;
+            }catch(CancellationException ignored){}
+        }
+        if(denied){
+            hkRetryAt=now()+600;
+            hkStatus="中金财富鉴权失败，请更新密钥 · 暂用腾讯";
+        }else if(hits==0){
+            hkRetryAt=now()+60;
+            hkStatus="中金财富暂不可用 · 60 秒后重试";
+        }else if(hits<tasks.size()){
+            hkStatus="部分中金港股查询失败 · 已补查腾讯";
+        }else{
+            hkStatus=symbols.size()>3?"中金港股轮换查询 · 每轮最多 3 只":"中金港股查询成功";
+        }
+    }
+
+    Map<String,Quote> read(Set<String> ids,String hkKey,long version) {
         networkFailure=false;
         Map<String,Quote> data=new HashMap<>();
         List<String> us=new ArrayList<>();
@@ -100,6 +144,9 @@ final class Feeds {
                 return data;
             }catch(RejectedExecutionException e){return data;}
         }
+        try{hongKong(ids,data,hkKey,version);}
+        catch(InterruptedException e){Thread.currentThread().interrupt();return data;}
+        catch(RejectedExecutionException e){return data;}
         List<String> keys=new ArrayList<>();
         for(String id:ids) {
             Quote fastQuote=data.get(id);

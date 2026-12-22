@@ -44,6 +44,8 @@ public class Watch extends Service {
  }
  public int onStartCommand(Intent i,int f,int id){schedule(0);return START_STICKY;}
  public void onDestroy(){running=false;RunLog.event(this,"后台监测服务停止");worker.shutdownNow();feeds.close();super.onDestroy();}
+ boolean vaultError;
+ String lastHkStatus="";
  final Feeds feeds=new Feeds();
  boolean poll(){
  Set<String> ids=new LinkedHashSet<>();
@@ -67,7 +69,21 @@ public class Watch extends Service {
      return true;
  }
  sleeping=false;
- Map<String,Quote> data=feeds.read(ids);
+ String hkKey=null;
+ long version=HkVault.revision(this);
+ if(ids.stream().anyMatch(s->s.startsWith("hk")) && HkVault.configured(this)){
+     try{hkKey=HkVault.read(this);}catch(Exception e){
+         if(!vaultError)RunLog.event(this,"港股密钥读取失败，请重新配置");
+         vaultError=true;
+     }
+ }
+ if(hkKey!=null)vaultError=false;
+ Map<String,Quote> data=feeds.read(ids,hkKey,version);
+ if(version!=HkVault.revision(this))return false;
+ if(!feeds.hkStatus.equals(lastHkStatus)){
+     lastHkStatus=feeds.hkStatus;
+     if(!lastHkStatus.isEmpty())RunLog.event(this,lastHkStatus);
+ }
  boolean network=feeds.networkFailure;
  ui.post(()->{
  if(worker.isShutdown())return;

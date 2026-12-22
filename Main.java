@@ -97,7 +97,7 @@ public class Main extends Activity {
  log.setTextColor(0xff79f1cf);
  health=label(top,"",13,0xffc0d4db);
  status=label(top,"",15,0xff79f1cf);
- label(top,"腾讯行情  /  开市约 10 秒刷新  /  仅提醒，不下单",13,0xffc0d4db);
+ label(top,"行情监测  /  开市约 10 秒刷新  /  仅提醒，不下单",13,0xffc0d4db);
  LinearLayout actions=group(root,true);
  btn(actions,"试响",v->testSound());
  btn(actions,"停止响铃",v->stopSound());
@@ -108,6 +108,9 @@ public class Main extends Activity {
  LinearLayout settings=group(root,true);
  btn(settings,"到价通知设置",v->openSettings(true));
  btn(settings,"勿扰设置",v->openSettings(false));
+ Button hkEntry=btn(root,"港股行情",null);
+ HkSettings.update(hkEntry);
+ hkEntry.setOnClickListener(v->HkSettings.show(this,hkEntry));
  LinearLayout form=group(root,false);box(form,-1,16);label(form,"新建到价提醒",19,ink);
  LinearLayout row=group(form,true);Spinner market=select(row,"沪深 A 股","港股","美股"),side=select(row,"买入 ≤","卖出 ≥");
  EditText code=input(form,"公司名、拼音首字母或代码",0x80001);

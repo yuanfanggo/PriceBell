@@ -10,3 +10,7 @@ testout/
 pass
 local.properties
 PRICEBELL_SIGNING*
+
+config.json
+ciccwm.json
+PriceBell-Key*
