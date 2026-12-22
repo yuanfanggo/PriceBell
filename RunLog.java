@@ -42,7 +42,7 @@ final class RunLog {
         if(!idle)e.putLong("query",now);
         if(valid>0)e.putLong("success",now);
         long gap=now-previous;
-        if(previous>0 && gap>(p.getBoolean("idle",false)?150000:45000))
+        if(!idle && !p.getBoolean("idle",false) && previous>0 && gap>45000)
             append(p,e,now,"距上次检查 "+gap/1000+" 秒 · "+result);
         else if(!result.equals(p.getString("result","")) ||
                 now-p.getLong("sample",0)>=(idle?3600000:60000)) {
@@ -51,19 +51,65 @@ final class RunLog {
         }
         e.apply();
     }
+    static synchronized void metrics(Context c,int requested,java.util.Map<String,Quote> data,
+                                     long gap,String state,String diagnostics,int failures){
+        SharedPreferences p=prefs(c);
+        SharedPreferences.Editor e=p.edit();
+        long age=0;
+        int fresh=0;
+        java.util.Map<String,Long> ages=new java.util.TreeMap<>();
+        for(Quote q:data.values()){
+            long seconds=Math.max(0,q.age);
+            age+=seconds;
+            if(q.fresh(false))fresh++;
+            ages.put(q.source,Math.max(ages.getOrDefault(q.source,0L),seconds));
+        }
+        StringBuilder used=new StringBuilder(state);
+        for(String source:ages.keySet())used.append(" · ").append(source).append(" 最旧 ").append(ages.get(source)).append(" 秒");
+        if(!diagnostics.isEmpty())used.append(" · ").append(diagnostics);
+        if(failures==1)used.append(" · 2.5 秒后重试");
+        if(failures>=6)used.append(" · 降频至 30 秒");
+        String info=used.toString();
+        long now=System.currentTimeMillis();
+        String marker=state+ages.keySet()+diagnostics+Math.min(failures,2);
+        if(!marker.equals(p.getString("marker","")) || now-p.getLong("lastMetrics",0)>=60000 || gap>20000){
+            append(p,e,now,info+" · 间隔 "+(gap==0?"首次":seconds(gap)));
+            e.putLong("lastMetrics",now).putString("marker",marker);
+        }
+        e.putString("sources",info).putLong("lastGap",gap)
+         .putLong("maxGap",Math.max(gap,p.getLong("maxGap",0)))
+         .putLong("wanted",p.getLong("wanted",0)+requested)
+         .putLong("received",p.getLong("received",0)+data.size())
+         .putLong("recent",p.getLong("recent",0)+fresh)
+         .putLong("ageTotal",p.getLong("ageTotal",0)+age)
+         .putLong("rounds",p.getLong("rounds",0)+1).apply();
+    }
+    private static String seconds(long ms){
+        return String.format(Locale.US,"%.1f 秒",ms/1000.0);
+    }
+    static String health(Context c){return health(prefs(c));}
+    private static String health(SharedPreferences p){
+        long wanted=p.getLong("wanted",0),received=p.getLong("received",0);
+        if(wanted==0)return "等待开市查询";
+        return String.format(Locale.US,"%d 轮 · 取价成功 %.1f%% · 两分钟内 %.1f%%",
+                p.getLong("rounds",0),100.0*received/wanted,100.0*p.getLong("recent",0)/wanted)
+            +"\n平均报价时间差 "+(received==0?"暂无":seconds(p.getLong("ageTotal",0)*1000/received))
+            +" · 最长间隔 "+seconds(p.getLong("maxGap",0))
+            +"\n上轮 "+p.getString("sources","");
+    }
     static String status(Context c) {
         SharedPreferences p=prefs(c);
         long last=p.getLong("check",0);
         if(last==0)return Watch.running?"正在等待首次检查":"暂无监测记录";
         boolean idle=p.getBoolean("idle",false);
         long gap=(System.currentTimeMillis()-last)/1000;
-        if(Watch.running && gap>(idle?150:45))return "检查已间隔 "+gap+" 秒，请检查后台权限";
+        if(Watch.running && !idle && gap>45)return "检查已间隔 "+gap+" 秒，请检查后台权限";
         return "上次检查 "+time(last)+"\n"+p.getString("result","");
     }
     private static String details(SharedPreferences p) {
-        StringBuilder b=new StringBuilder("最近完成查询  ").append(time(p.getLong("query",0)))
+        StringBuilder b=new StringBuilder(health(p)).append("\n最近完成查询  ").append(time(p.getLong("query",0)))
             .append("\n最近有效报价  ").append(time(p.getLong("success",0)))
-            .append("\n\n手机当地时间 · 最多 200 条\n相同结果每分钟记录一次，休市每小时一次。\n");
+            .append("\n\n手机当地时间 · 最多 200 条\n自清空以来按股票计，最长间隔仅统计连续开市监测。休市暂停查询。\n");
         int n=p.getInt("next",0);
         for(int i=n-1;i>=Math.max(0,n-LIMIT);i--)
             b.append("\n").append(p.getString("line"+(i%LIMIT),"")).append("\n");

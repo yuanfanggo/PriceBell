@@ -50,6 +50,33 @@ public class Main extends Activity {
          catch(RuntimeException ignored){warn("请在系统设置中搜索勿扰模式");}
      }
  }
+ void batterySettings(){
+     try {startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+     catch(RuntimeException e){
+         try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+         catch(RuntimeException ignored){warn("请在系统设置中查找到价铃的电池选项");}
+     }
+ }
+ void monitorSettings(){
+     LinearLayout panel=group(null,false);
+     int pad=dp(18);panel.setPadding(pad,pad,pad,pad);
+     label(panel,RunLog.health(this),15,ink);
+     label(panel,"自清空日志起按股票统计，最长间隔仅统计连续开市监测。",13,grey);
+     CheckBox protect=new CheckBox(this);
+     protect.setText("锁屏增强（仅开市且有启用规则时）");
+     protect.setChecked(p.getBoolean("protect",true));
+     protect.setOnCheckedChangeListener((v,on)->{
+         p.edit().putBoolean("protect",on).apply();
+         RunLog.event(this,on?"已开启锁屏增强":"已切换熄屏省电");
+     });
+     add(panel,protect);
+     label(panel,"增强模式在熄屏时保持 CPU 运行，会增加耗电。亮屏或休市自动释放。连续 3 轮缺少两分钟内报价时发出一次普通通知。",14,grey);
+     boolean free=getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+     label(panel,free?"已豁免系统电池优化":"系统可能限制后台联网。可在省电设置中将到价铃设为不限制。",14,green);
+     ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+     new AlertDialog.Builder(this).setTitle("监测健康").setView(scroll)
+        .setPositiveButton("关闭",null).setNeutralButton("省电设置",(d,i)->batterySettings()).show();
+ }
  void testSound(){
      audioStatus();
      if(!ready()){report("试响未发送，请允许通知后重试");return;}
@@ -63,7 +90,7 @@ public class Main extends Activity {
      NotificationManager nm=Watch.manager(this);
      int count=0;
      for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications()){
-         if(n.getId()!=1){nm.cancel(n.getId());count++;}
+         if(n.getId()!=1 && n.getId()!=3){nm.cancel(n.getId());count++;}
      }
      nm.cancel(2);
      RunLog.event(this,"停止响铃 · 取消 "+count+" 条通知");
@@ -108,6 +135,9 @@ public class Main extends Activity {
  LinearLayout settings=group(root,true);
  btn(settings,"到价通知设置",v->openSettings(true));
  btn(settings,"勿扰设置",v->openSettings(false));
+ LinearLayout tools=group(root,true);
+ btn(tools,"监测健康",v->monitorSettings());
+ btn(tools,"省电设置",v->batterySettings());
  Button hkEntry=btn(root,"港股行情",null);
  HkSettings.update(hkEntry);
  hkEntry.setOnClickListener(v->HkSettings.show(this,hkEntry));

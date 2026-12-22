@@ -6,6 +6,7 @@ import java.time.format.*;
 
 class Quote {
     final String label;
+    final String source;
     final BigDecimal price;
     final long stamp;
 
@@ -21,6 +22,7 @@ class Quote {
     }
 
     Quote(String id,String[] a,long now,String source) {
+        this.source=source;
         String key = id.startsWith("r_") ? id.substring(2) : id;
 
         if (!a[2].split("[.]")[0].equalsIgnoreCase(key.substring(2))) throw new IllegalArgumentException();

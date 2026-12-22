@@ -7,7 +7,9 @@ import java.util.*;
 import java.util.concurrent.*;
 
 final class Feeds {
-    boolean networkFailure;
+    boolean networkFailure,sourceFailed;
+    String diagnostics="";
+    private int hkFailures,usFailures;
     private int cursor;
     private final ExecutorService pool = Executors.newFixedThreadPool(5);
     private long retryAt;
@@ -83,7 +85,7 @@ final class Feeds {
             throws InterruptedException {
         if(revision!=version){
             revision=version;
-            hkRetryAt=0;
+            hkRetryAt=0;hkFailures=0;
             hkStatus="";
         }
         if(key==null || now()<hkRetryAt)return;
@@ -106,12 +108,14 @@ final class Feeds {
                 if(e.getCause() instanceof HkFeed.InvalidKey)denied=true;
             }catch(CancellationException ignored){}
         }
+        if(hits<tasks.size() && !denied)sourceFailed=true;
+        if(hits>0)hkFailures=0;
         if(denied){
             hkRetryAt=now()+600;
             hkStatus="中金财富鉴权失败，请更新密钥 · 暂用腾讯";
         }else if(hits==0){
-            hkRetryAt=now()+60;
-            hkStatus="中金财富暂不可用 · 60 秒后重试";
+            hkRetryAt=++hkFailures==1?0:now()+60;
+            hkStatus=hkFailures==1?"中金财富请求失败 · 将重试":"中金财富暂不可用 · 60 秒后重试";
         }else if(hits<tasks.size()){
             hkStatus="部分中金港股查询失败 · 已补查腾讯";
         }else{
@@ -120,7 +124,7 @@ final class Feeds {
     }
 
     Map<String,Quote> read(Set<String> ids,String hkKey,long version) {
-        networkFailure=false;
+        networkFailure=false;sourceFailed=false;diagnostics="";
         Map<String,Quote> data=new HashMap<>();
         List<String> us=new ArrayList<>();
         for(String id:ids)if(id.matches("us[A-Z]{1,6}"))us.add(id);
@@ -138,7 +142,11 @@ final class Feeds {
                         if(q.newer(null))data.put(us.get(i),q);
                     }catch(ExecutionException | CancellationException ignored){}
                 }
-                if(data.isEmpty())retryAt=now()+60;
+                if(data.size()<tasks.size())sourceFailed=true;
+                if(data.isEmpty()){
+                    if(++usFailures>=2)retryAt=now()+60;
+                }else usFailures=0;
+                diagnostics="美股快照 "+data.size()+"/"+tasks.size();
             }catch(InterruptedException e){
                 Thread.currentThread().interrupt();
                 return data;
@@ -147,6 +155,10 @@ final class Feeds {
         try{hongKong(ids,data,hkKey,version);}
         catch(InterruptedException e){Thread.currentThread().interrupt();return data;}
         catch(RejectedExecutionException e){return data;}
+        if(ids.stream().anyMatch(id->id.startsWith("hk"))){
+            long hits=data.keySet().stream().filter(id->id.startsWith("hk")).count();
+            diagnostics+=hkKey==null?"中金未启用":now()<hkRetryAt?"中金暂停":"中金返回 "+hits+" 条";
+        }
         List<String> keys=new ArrayList<>();
         for(String id:ids) {
             Quote fastQuote=data.get(id);
@@ -161,7 +173,11 @@ final class Feeds {
                 String s;
                 while((s=in.readLine())!=null)accept(data,ids,s,now());
             } finally {h.disconnect();}
-        } catch(IOException ignored) {networkFailure=true;}
+            diagnostics+=(diagnostics.isEmpty()?"":" · ")+"腾讯批量已响应";
+        } catch(IOException ignored) {
+            networkFailure=true;
+            diagnostics+=(diagnostics.isEmpty()?"":" · ")+"腾讯批量网络失败";
+        }
 
         return ordered(ids,data);
     }
