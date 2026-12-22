@@ -46,6 +46,9 @@ jobs:
           adb shell input keyevent 82
           curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.11/PriceBell.apk" -o app.apk
           adb install -r app.apk
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.12/PriceBell.apk" -o new.apk
+          adb install -r new.apk
+          adb shell dumpsys package app.price.bell | grep 'versionName=1.12'
           adb shell wm size 1080x3800
           sleep 8
           adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
@@ -55,7 +58,7 @@ jobs:
               time.sleep(2)
               subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],check=True)
               nodes=list(ET.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/ui.xml'])).iter('node'))
-              print([n.get('text') for n in nodes if n.get('text')][:35],flush=True)
+              print('checking',expect,flush=True)
               if any("Pixel Launcher" in n.get("text","") for n in nodes):
                   tap(next(n for n in nodes if n.get("text")=="Wait"))
                   return screen(expect)
@@ -66,30 +69,22 @@ jobs:
               subprocess.run(['adb','shell','input','tap',str((l+r)//2),str((t+b)//2)],check=True)
           def click(name,expect):
               global nodes
-              tap(next(n for n in nodes if n.get('text')==name))
+              tap(next(n for n in nodes if n.get('text','').startswith(name)))
               nodes=screen(expect)
-          nodes=screen('运行日志')
-          for idx,value in enumerate(['600519','1','1000']):
-              tap([n for n in nodes if n.get('class')=='android.widget.EditText'][idx])
-              subprocess.run(['adb','shell','input','text',value],check=True)
-              subprocess.run(['adb','shell','input','keyevent','111'])
-              nodes=screen(value)
-          click('添加并开始监测','条启用')
-          time.sleep(8)
-          assert any("600519 · 买入 1000 元" in n.get("text","") for n in nodes)
-          assert any("参考 1000 股" in n.get("text","") for n in nodes)
-          click('运行日志','后台监测服务启动')
-          assert any('最近完成查询' in n.get('text','') for n in nodes)
-          click('复制全部','分享日志')
-          click('关闭','600519')
+
+          nodes=screen('港股行情')
+          click('港股行情','加密保存')
           tap(next(n for n in nodes if n.get('class')=='android.widget.EditText'))
-          subprocess.run(['adb','shell','input','keycombination','113','29'])
-          subprocess.run(['adb','shell','input','keyevent','279'])
-          nodes=screen('到价铃 v1.11')
+          subprocess.run(['adb','shell','input','text','Z'*64],check=True)
           subprocess.run(['adb','shell','input','keyevent','111'])
-          nodes=screen('运行日志')
-          click('运行日志','分享日志')
-          tap(next(n for n in nodes if n.get('text')=='分享日志'))
-          time.sleep(3)
+          time.sleep(1)
+          click('加密保存','密钥已加密保存')
+          subprocess.run(['adb','shell','am','force-stop','app.price.bell'])
+          subprocess.run(['adb','shell','am','start','-W','-n','app.price.bell/.Main'])
+          nodes=screen('中金财富已配置')
+          click('港股行情','已配置')
+          click('删除','删除本机密钥')
+          tap(next(n for n in nodes if n.get('text')=='删除' and n.get('resource-id')=='android:id/button1'))
+          nodes=screen('已删除密钥')
+          click('关闭','设置中金财富')
           PY
-          adb shell dumpsys activity activities | grep -i -E 'ChooserActivity|IntentResolver' | head
