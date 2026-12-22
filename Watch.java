@@ -32,6 +32,7 @@ public class Watch extends Service {
  boolean busy,again,sleeping,warned;
  int failures;
  long lastStart;
+ boolean retryPending;
  String lastHkStatus="";
  final Runnable check=this::begin;
  final SharedPreferences.OnSharedPreferenceChangeListener listener=(prefs,key)->{
@@ -81,6 +82,7 @@ public class Watch extends Service {
  void schedule(long ms){
      if(worker.isShutdown())return;
      ui.removeCallbacks(check);
+     if(ms==0)retryPending=false;
      if(busy){again=true;return;}
      ui.postDelayed(check,ms);
  }
@@ -99,7 +101,8 @@ public class Watch extends Service {
          power.waitFor(when);
          lastStart=0;
          failures=0;
-         warning(policy.warning(ids,ids));
+         retryPending=false;
+         warning(policy.update(ids,ids,ids,0,false));
          if(!sleeping){
              RunLog.check(this,true,0,0,0,0,false);
              manager(this).notify(1,note(this,"到价铃 · 等待开市","休市不请求行情，已释放唤醒锁",false));
@@ -111,10 +114,14 @@ public class Watch extends Service {
      sleeping=false;
      busy=true;
      long start=SystemClock.elapsedRealtime();
-     long gap=lastStart==0?0:start-lastStart;
-     lastStart=start;
+     boolean extra=retryPending && start-lastStart<5200 && ids.containsAll(policy.retry);
+     retryPending=false;
+     if(extra)ids.retainAll(policy.retry);
+     long gap=extra || lastStart==0?0:start-lastStart;
+     if(!extra)lastStart=start;
      String state=power.state();
      worker.execute(()->{
+         feeds.retry=extra;
          long version=HkVault.revision(this);
          String key=null;
          boolean broken=false;
@@ -134,12 +141,13 @@ public class Watch extends Service {
                          lastHkStatus=hk;
                          if(!hk.isEmpty())RunLog.event(this,hk);
                      }
-                     finishRound(ids,result,gap,state);
+                     finishRound(ids,result,gap,state,extra);
                  }else again=true;
              }finally{
                  busy=false;
                  refreshPower();
-                 long delay=MonitorPolicy.delay(SystemClock.elapsedRealtime()-start,failures);
+                 long elapsed=SystemClock.elapsedRealtime()-lastStart;
+                 long delay=retryPending?2500:MonitorPolicy.delay(elapsed,Math.max(2,failures));
                  schedule(again?0:delay);
                  again=false;
              }
@@ -150,18 +158,20 @@ public class Watch extends Service {
      if(warned==problem)return;
      warned=problem;
      if(!problem){manager(this).cancel(3);return;}
-     RunLog.event(this,"连续 3 轮缺少新鲜报价 · 已提示");
+     RunLog.event(this,"持续 60 秒缺少新鲜报价 · 已提示");
      manager(this).notify(3,new Notification.Builder(this,"health")
          .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("到价铃 · 行情可能中断")
-         .setContentText("部分股票连续 3 轮无两分钟内报价，请检查网络和行情权限")
+         .setContentText("部分股票持续 60 秒无两分钟内报价，请检查网络和行情权限")
          .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE))
          .setAutoCancel(true).build());
  }
- void finishRound(Set<String> ids,Map<String,Quote> data,long gap,String state){
+ void finishRound(Set<String> ids,Map<String,Quote> data,long gap,String state,boolean extra){
      int valid=0,missing=0,stale=0,delayed=0;
      Set<String> fresh=new HashSet<>();
      java.time.Instant now=java.time.Instant.now();
-     ids.retainAll(active());
+     Set<String> open=active();
+     open.removeIf(id->!MarketHours.open(id,now));
+     ids.retainAll(open);
      ids.removeIf(id->!MarketHours.open(id,now));
      if(ids.isEmpty()){again=true;return;}
      data.keySet().retainAll(ids);
@@ -172,7 +182,7 @@ public class Watch extends Service {
          if(q!=null)q.age=now.getEpochSecond()-q.stamp;
          boolean ok=q!=null&&q.fresh(p.getBoolean("delay",false));
          if(q==null)missing++;else if(!ok)stale++;else if(q.age>120)delayed++;else fresh.add(r[0]);
-         String msg=q==null?"未取得可用报价，等待重试":q.label+" · 查询时 "+q.elapsed()+(ok?(q.age>120?" · 延时":""):" · 报价过旧或时间异常，未触发");
+         String msg=q==null?"未取得可用报价，等待重试"+feeds.cached(r[0],now.getEpochSecond()):q.label+" · 查询时 "+q.elapsed()+(ok?(q.age>120?" · 延时":""):" · 报价过旧或时间异常，未触发");
          SharedPreferences.Editor e=p.edit().putString("q"+k,msg);
          if(ok){valid++;if(q.hit(r[1],r[2])){
              alert(this,Integer.parseInt(k.substring(1)),"到价 · "+Amount.headline(r),Amount.reference(r)+"\n"+msg);
@@ -181,13 +191,13 @@ public class Watch extends Service {
          }}
          e.apply();
      }
-     boolean failed=missing>0 || (feeds.sourceFailed && fresh.size()<ids.size());
-     failures=failed?Math.min(6,failures+1):0;
-     if(!data.isEmpty() && failures>2)failures=2;
-     warning(policy.warning(ids,fresh));
-     RunLog.metrics(this,ids.size(),data,gap,state,feeds.diagnostics,failures);
+     if(!extra)failures=data.isEmpty()?Math.min(6,failures+1):0;
+     else if(!data.isEmpty())failures=0;
+     warning(policy.update(open,ids,fresh,SystemClock.elapsedRealtime(),extra));
+     retryPending=!policy.retry.isEmpty() && SystemClock.elapsedRealtime()-lastStart<2500;
+     RunLog.metrics(this,ids.size(),data,gap,state,feeds,retryPending?1:Math.max(2,failures));
      RunLog.check(this,false,valid,stale,missing,delayed,feeds.networkFailure);
-     manager(this).notify(1,note(this,"到价铃 · "+valid+" 条有效报价",
-         java.time.LocalTime.now().withNano(0)+" · "+state+(failures==1?" · 即将重试":""),false));
+     manager(this).notify(1,note(this,"到价铃 · "+(extra?"局部重试 ":"")+valid+" 条有效报价",
+         java.time.LocalTime.now().withNano(0)+" · "+state+(retryPending?" · 即将重试":""),false));
  }
 }

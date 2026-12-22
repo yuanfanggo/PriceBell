@@ -23,15 +23,19 @@ final class MonitorPolicy {
         return now+86400000L;
     }
 
-    private final Map<String,Integer> misses=new HashMap<>();
-    boolean warning(Set<String> ids,Set<String> fresh){
-        misses.keySet().retainAll(ids);
-        boolean warn=false;
-        for(String id:ids){
-            int n=fresh.contains(id)?0:misses.getOrDefault(id,0)+1;
-            misses.put(id,n);
-            if(n>=3)warn=true;
+    private final Map<String,Long> since=new HashMap<>();
+    final Set<String> retry=new LinkedHashSet<>();
+    boolean update(Set<String> active,Set<String> checked,Set<String> fresh,long now,boolean extra){
+        since.keySet().retainAll(active);
+        retry.clear();
+        for(String id:checked){
+            if(fresh.contains(id))since.remove(id);
+            else if(!since.containsKey(id)){
+                since.put(id,now);
+                if(!extra)retry.add(id);
+            }
         }
-        return warn;
+        for(long start:since.values())if(now-start>=60000)return true;
+        return false;
     }
 }

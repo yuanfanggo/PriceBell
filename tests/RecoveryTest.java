@@ -1,0 +1,45 @@
+package app.price.bell;
+
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+public class RecoveryTest {
+    static Quote price(String id,long time,long now,String source){
+        String[] f=new String[31];
+        f[1]="test";f[2]=id.substring(2);f[3]="100";
+        f[30]=Instant.ofEpochSecond(time).atZone(ZoneId.of("Asia/Shanghai"))
+                .format(DateTimeFormatter.ofPattern("uuuuMMddHHmmss"));
+        return new Quote(id,f,now,source);
+    }
+    public static void main(String[] args){
+        long now=System.currentTimeMillis()/1000;
+        String id="hk00700",other="sh600519";
+        Set<String> ids=new HashSet<>(Arrays.asList(id,other));
+        Feeds f=new Feeds();
+        Map<String,Quote> data=new HashMap<>();
+        data.put(id,price(id,now-5,now,"中金财富"));
+        data.put(other,price(other,now-4,now,"腾讯"));
+        f.ordered(ids,data);
+        Quote older=price(id,now-8,now,"中金财富");
+        assert f.needsBackup(id,older,now);
+        f.measure(f.hk,id,older);
+        assert f.hk.back==1 && f.hk.good==0;
+        f.retry=true;
+        data.clear();
+        data.put(id,older);
+        assert f.ordered(Collections.singleton(id),data).isEmpty();
+        assert f.cached(id,now).contains("不触发");
+        assert f.cached(id,now+116).isEmpty();
+        assert f.backward(other,price(other,now-7,now,"腾讯"));
+        Quote recovered=price(id,now-2,now,"腾讯 R");
+        assert !f.needsBackup(id,recovered,now);
+        data.put(id,recovered);
+        assert f.ordered(ids,data).get(id)==recovered;
+        f.measure(f.qq,id,recovered);
+        assert f.qq.good==1 && f.qq.age==2;
+        assert f.needsBackup(id,null,now);
+        f.close();
+        System.out.println("Rollback, fallback, display-only cache and partial retry passed");
+    }
+}

@@ -39,6 +39,8 @@ jobs:
           echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $RUNNER_TEMP/json.jar" | sha256sum -c
           javac --release 8 -encoding UTF-8 -cp "$RUNNER_TEMP/json.jar" -d search-tests Quote.java HkFeed.java tests/HkTest.java
           java -ea -cp "search-tests:$RUNNER_TEMP/json.jar" app.price.bell.HkTest
+          javac --release 8 -encoding UTF-8 -cp "search-tests:$RUNNER_TEMP/json.jar" -d search-tests Feeds.java tests/RecoveryTest.java
+          java -ea -cp "search-tests:$RUNNER_TEMP/json.jar" app.price.bell.RecoveryTest
           javac --release 8 -encoding UTF-8 -classpath "$J" -d out *.java
           "$B/d8" --min-api 26 --lib "$J" out/app/price/bell/*.class
           zip -q base.apk classes.dex

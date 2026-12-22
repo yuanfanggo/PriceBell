@@ -14,13 +14,17 @@ public class MonitorTest {
         assert MonitorPolicy.delay(3000,1)==2500;
         assert MonitorPolicy.delay(500,6)==30000;
         MonitorPolicy m=new MonitorPolicy();
-        assert !m.warning(both,cn);
-        assert !m.warning(both,cn);
-        assert m.warning(both,cn);
-        assert !m.warning(both,both);
-        assert !m.warning(both,cn);
-        assert !m.warning(cn,cn);
-        assert !m.warning(both,cn);
+        Set<String> hk=Collections.singleton("hk00700");
+        assert !m.update(both,both,cn,0,false);
+        assert m.retry.equals(hk);
+        assert !m.update(both,hk,Collections.emptySet(),2500,true);
+        assert m.retry.isEmpty();
+        assert !m.update(both,both,cn,59999,false);
+        assert m.update(both,both,cn,60000,false);
+        assert !m.update(both,both,both,61000,false);
+        assert !m.update(both,both,cn,62000,false);
+        assert m.retry.equals(hk);
+        assert !m.update(cn,cn,cn,130000,false);
         System.out.println("Session boundaries, retry, backoff and per-symbol recovery passed");
     }
 }

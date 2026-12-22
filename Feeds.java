@@ -13,18 +13,42 @@ final class Feeds {
     private int cursor;
     private final ExecutorService pool = Executors.newFixedThreadPool(5);
     private long retryAt;
-    private final Map<String,Long> latest=new HashMap<>();
+    private final Map<String,Quote> latest=new HashMap<>();
+    final Sample hk=new Sample(),qq=new Sample();
+    boolean retry;
+    static final class Sample {
+        int requested,good,old,back;
+        long age;
+        void reset(){requested=good=old=back=0;age=0;}
+    }
+    boolean backward(String id,Quote q){
+        Quote last=latest.get(id);
+        return last!=null && q.stamp<last.stamp;
+    }
+    boolean needsBackup(String id,Quote q,long time){
+        return q==null || backward(id,q) || time-q.stamp>=15 || q.stamp>time+5;
+    }
+    void measure(Sample sample,String id,Quote q){
+        if(backward(id,q))sample.back++;
+        else if(q.fresh(false)){sample.good++;sample.age+=Math.max(0,q.age);}
+        else sample.old++;
+    }
+    String cached(String id,long now){
+        Quote q=latest.get(id);
+        if(q==null || now<q.stamp || now-q.stamp>120)return "";
+        return " · 仅展示缓存 "+q.label+"（不触发）";
+    }
 
     // A slower feed must not trigger on a trade older than one already observed.
     Map<String,Quote> ordered(Set<String> ids,Map<String,Quote> data) {
-        latest.keySet().retainAll(ids);
+        if(!retry)latest.keySet().retainAll(ids);
         long time=now();
         data.entrySet().removeIf(e->{
             Quote q=e.getValue();
             q.age=time-q.stamp;
-            Long last=latest.get(e.getKey());
-            if(q.age < -5 || (last!=null && q.stamp<last))return true;
-            latest.put(e.getKey(),q.stamp);
+
+            if(q.age < -5 || backward(e.getKey(),q))return true;
+            latest.put(e.getKey(),q);
             return false;
         });
         return data;
@@ -56,7 +80,7 @@ final class Feeds {
     }
 
     private Quote fast(String id) throws Exception {
-        HttpURLConnection h=connect("https://web.ifzq.gtimg.cn/appstock/app/usMinute/query?code="+id,1800);
+        HttpURLConnection h=connect("https://web.ifzq.gtimg.cn/appstock/app/usMinute/query?code="+id,retry?800:1800);
         try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"UTF-8"))){
             StringBuilder body=new StringBuilder();
             String line;
@@ -96,12 +120,14 @@ final class Feeds {
         List<Callable<Quote>> tasks=new ArrayList<>();
         for(String id:symbols.subList(0,Math.min(3,symbols.size())))tasks.add(()->HkFeed.get(id,key));
         hkCursor=(hkCursor+tasks.size())%symbols.size();
-        List<Future<Quote>> results=pool.invokeAll(tasks,3500,TimeUnit.MILLISECONDS);
+        hk.requested=tasks.size();
+        List<Future<Quote>> results=pool.invokeAll(tasks,retry?1300:3500,TimeUnit.MILLISECONDS);
         int hits=0;
         boolean denied=false;
         for(int i=0;i<results.size();i++){
             try{
                 Quote q=results.get(i).get();
+                measure(hk,symbols.get(i),q);
                 data.put(symbols.get(i),q);
                 hits++;
             }catch(ExecutionException e){
@@ -124,6 +150,7 @@ final class Feeds {
     }
 
     Map<String,Quote> read(Set<String> ids,String hkKey,long version) {
+        hk.reset();qq.reset();
         networkFailure=false;sourceFailed=false;diagnostics="";
         Map<String,Quote> data=new HashMap<>();
         List<String> us=new ArrayList<>();
@@ -135,10 +162,12 @@ final class Feeds {
             for(String id:us.subList(0,Math.min(5,us.size())))tasks.add(()->fast(id));
             cursor=(cursor+tasks.size())%us.size();
             try{
-                List<Future<Quote>> results=pool.invokeAll(tasks,2300,TimeUnit.MILLISECONDS);
+                List<Future<Quote>> results=pool.invokeAll(tasks,retry?1300:2300,TimeUnit.MILLISECONDS);
+                qq.requested+=tasks.size();
                 for(int i=0;i<results.size();i++){
                     try{
                         Quote q=results.get(i).get();
+                        measure(qq,us.get(i),q);
                         if(q.newer(null))data.put(us.get(i),q);
                     }catch(ExecutionException | CancellationException ignored){}
                 }
@@ -162,16 +191,22 @@ final class Feeds {
         List<String> keys=new ArrayList<>();
         for(String id:ids) {
             Quote fastQuote=data.get(id);
-            if(fastQuote!=null && now()-fastQuote.stamp<15)continue;
+            if(!needsBackup(id,fastQuote,now()))continue;
+            qq.requested++;
             keys.add(id);
             if(id.startsWith("us")||id.startsWith("hk"))keys.add("r_"+id);
         }
         if(keys.isEmpty() || Thread.currentThread().isInterrupted())return ordered(ids,data);
         try {
-            HttpURLConnection h=connect("https://qt.gtimg.cn/q="+String.join(",",keys),3500);
+            HttpURLConnection h=connect("https://qt.gtimg.cn/q="+String.join(",",keys),retry?900:3500);
             try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"GBK"))){
+                Map<String,Quote> batch=new HashMap<>();
                 String s;
-                while((s=in.readLine())!=null)accept(data,ids,s,now());
+                while((s=in.readLine())!=null)accept(batch,ids,s,now());
+                batch.forEach((id,q)->{
+                    measure(qq,id,q);
+                    if(q.newer(data.get(id)))data.put(id,q);
+                });
             } finally {h.disconnect();}
             diagnostics+=(diagnostics.isEmpty()?"":" · ")+"腾讯批量已响应";
         } catch(IOException ignored) {

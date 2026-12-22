@@ -70,7 +70,7 @@ public class Main extends Activity {
          RunLog.event(this,on?"已开启锁屏增强":"已切换熄屏省电");
      });
      add(panel,protect);
-     label(panel,"增强模式在熄屏时保持 CPU 运行，会增加耗电。亮屏或休市自动释放。连续 3 轮缺少两分钟内报价时发出一次普通通知。",14,grey);
+     label(panel,"增强模式在熄屏时保持 CPU 运行，会增加耗电。亮屏或休市自动释放。连续 60 秒缺少两分钟内报价时发出一次普通通知。",14,grey);
      boolean free=getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
      label(panel,free?"已豁免系统电池优化":"系统可能限制后台联网。可在省电设置中将到价铃设为不限制。",14,green);
      ScrollView scroll=new ScrollView(this);scroll.addView(panel);
