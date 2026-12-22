@@ -9,7 +9,7 @@ import java.util.*;
 import java.math.*;
 public class Main extends Activity {
  int ink=0xff103440,green=0xff007660,grey=0xff526876;
- LinearLayout root,list;TextView status;SharedPreferences p;
+ LinearLayout root,list;TextView status,health;SharedPreferences p;
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void box(View v,int color,int pad){GradientDrawable d=new GradientDrawable();d.setCornerRadius(dp(16));d.setColor(color);v.setBackground(d);v.setPadding(dp(pad),dp(pad),dp(pad),dp(pad));}
  LinearLayout group(LinearLayout parent,boolean row){LinearLayout l=new LinearLayout(this);l.setOrientation(row?0:1);if(parent!=null){LinearLayout.LayoutParams a=new LinearLayout.LayoutParams(-1,-2);a.topMargin=dp(10);parent.addView(l,a);}return l;}
@@ -55,6 +55,7 @@ public class Main extends Activity {
      if(!ready()){report("试响未发送，请允许通知后重试");return;}
      Watch.manager(this).cancel(2);
      Watch.alert(this,2,"到价铃 · 试响","点击通知或按停止响铃");
+     RunLog.event(this,"已提交通知 · 试响");
      testUntil=SystemClock.elapsedRealtime()+60000;
      report("已发送试响通知 · 最长 60 秒，可点停止响铃");
  }
@@ -65,6 +66,7 @@ public class Main extends Activity {
          if(n.getId()!=1){nm.cancel(n.getId());count++;}
      }
      nm.cancel(2);
+     RunLog.event(this,"停止响铃 · 取消 "+count+" 条通知");
      report(count==0 && testUntil==0?"当前没有响铃中的通知":"已停止响铃 · 监测设置不变");
      testUntil=0;
  }
@@ -88,7 +90,13 @@ public class Main extends Activity {
  public void onCreate(Bundle saved){super.onCreate(saved);Watch.channels(this);p=getSharedPreferences("rules",0);
  getWindow().setStatusBarColor(ink);ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(0xffeef4f4);root=group(null,false);root.setPadding(dp(16),dp(10),dp(16),dp(32));scroll.addView(root);setContentView(scroll);
  LinearLayout top=group(root,false);box(top,ink,18);
- label(top,"到价铃",27,-1);status=label(top,"",15,0xff79f1cf);
+ LinearLayout heading=new LinearLayout(this);
+ add(top,heading);
+ label(heading,"到价铃",27,-1);
+ Button log=btn(heading,"运行日志",v->RunLog.show(this));
+ log.setTextColor(0xff79f1cf);
+ health=label(top,"",13,0xffc0d4db);
+ status=label(top,"",15,0xff79f1cf);
  label(top,"腾讯行情  /  开市约 10 秒刷新  /  仅提醒，不下单",13,0xffc0d4db);
  LinearLayout actions=group(root,true);
  btn(actions,"试响",v->testSound());
@@ -158,6 +166,7 @@ public class Main extends Activity {
  void render(){
  ArrayList<String> keys=new ArrayList<>();int count=0;
  for(String k:p.getAll().keySet())if(k.startsWith("r")){keys.add(k);if(p.getBoolean("a"+k,false))count++;}
+ health.setText(RunLog.status(this));
  status.setText(Watch.running?"监测中   ·   "+count+" 条启用":count>0?"监测已停止，请点恢复监测":"暂无启用的提醒");
  String state=p.getAll().toString()+System.currentTimeMillis()/60000;if(last.equals(state))return;last=state;
  keys.sort((a,b)->Integer.compare(Integer.parseInt(b.substring(1)),Integer.parseInt(a.substring(1))));

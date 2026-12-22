@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 final class Feeds {
+    boolean networkFailure;
     private int cursor;
     private final ExecutorService pool = Executors.newFixedThreadPool(5);
     private long retryAt;
@@ -75,6 +76,7 @@ final class Feeds {
     }
 
     Map<String,Quote> read(Set<String> ids) {
+        networkFailure=false;
         Map<String,Quote> data=new HashMap<>();
         List<String> us=new ArrayList<>();
         for(String id:ids)if(id.matches("us[A-Z]{1,6}"))us.add(id);
@@ -112,7 +114,7 @@ final class Feeds {
                 String s;
                 while((s=in.readLine())!=null)accept(data,ids,s,now());
             } finally {h.disconnect();}
-        } catch(IOException ignored) {}
+        } catch(IOException ignored) {networkFailure=true;}
 
         return ordered(ids,data);
     }
