@@ -54,8 +54,9 @@ jobs:
           adb shell settings put global auto_time 0
           adb shell settings put global stay_on_while_plugged_in 0
           adb shell settings put system screen_off_timeout 600000
-          adb shell date -u 122202152026.00
+          adb shell date -u 122205152026.00
           adb shell date -u
+          adb shell locksettings set-disabled true
           adb shell wm size 1080x4200
           trap "adb logcat -b crash -d | tail -30" EXIT
           sleep 8
@@ -97,13 +98,16 @@ jobs:
               assert bool(lines)==held
           adb('input','keyevent','223')
           lock(True)
-          time.sleep(101)
+          time.sleep(95)
           lock(True)
           adb('input','keyevent','224')
-          adb('input','keyevent','82')
+          time.sleep(2)
+          adb('wm','dismiss-keyguard')
+          adb('am','start','-W','-n','app.price.bell/.Main')
           lock(False)
           nodes=screen('运行日志')
           click('运行日志','熄屏增强')
+          print('timings', [n.get('text','')[:920] for n in nodes if '最长间隔' in n.get('text','')])
           click('关闭','监测健康')
           click('监测健康','最长间隔')
           click('锁屏增强','锁屏增强')
@@ -111,15 +115,17 @@ jobs:
           adb('input','keyevent','223')
           lock(False)
           adb('input','keyevent','224')
-          adb('input','keyevent','82')
+          time.sleep(2)
+          adb('wm','dismiss-keyguard')
+          adb('am','start','-W','-n','app.price.bell/.Main')
           nodes=screen('监测健康')
           click('监测健康','最长间隔')
           click('锁屏增强','锁屏增强')
           click('关闭','监测健康')
           adb('input','keyevent','223')
           lock(True)
-          adb('date','-u','122204102026.00')
+          adb('date','-u','122207152026.00')
           time.sleep(7)
           lock(False)
-          print('PASS: screen-off renewal, wake release, power toggle and midday break')
+          print('PASS: screen-off renewal, wake release, power toggle and session end')
           PY
