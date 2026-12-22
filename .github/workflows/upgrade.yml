@@ -47,7 +47,7 @@ jobs:
           curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.11/PriceBell.apk" -o app.apk
           adb install -r app.apk
           adb shell wm size 1080x3800
-          sleep 3
+          sleep 8
           adb shell am start -W -f 0x10008000 -n app.price.bell/.Main
           python3 - <<'PY'
           import xml.etree.ElementTree as ET,subprocess,re,time
@@ -56,6 +56,9 @@ jobs:
               subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],check=True)
               nodes=list(ET.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/ui.xml'])).iter('node'))
               print([n.get('text') for n in nodes if n.get('text')][:35],flush=True)
+              if any("Pixel Launcher" in n.get("text","") for n in nodes):
+                  tap(next(n for n in nodes if n.get("text")=="Wait"))
+                  return screen(expect)
               assert any(expect in n.get('text','') for n in nodes),expect
               return nodes
           def tap(node):
