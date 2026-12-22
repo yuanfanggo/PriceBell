@@ -44,7 +44,7 @@ jobs:
         timeout-minutes: 5
         run: |
           adb shell input keyevent 82
-          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.10/PriceBell.apk" -o app.apk
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.11/PriceBell.apk" -o app.apk
           adb install -r app.apk
           adb shell wm size 1080x3800
           sleep 3
@@ -73,13 +73,20 @@ jobs:
               nodes=screen(value)
           click('添加并开始监测','条启用')
           time.sleep(8)
+          assert any("600519 · 买入 1000 元" in n.get("text","") for n in nodes)
+          assert any("参考 1000 股" in n.get("text","") for n in nodes)
           click('运行日志','后台监测服务启动')
           assert any('最近完成查询' in n.get('text','') for n in nodes)
-          subprocess.run(['adb','shell','am','force-stop','app.price.bell'])
-          subprocess.run(['adb','shell','am','start','-W','-n','app.price.bell/.Main'])
-          nodes=screen('运行日志')
-          click('运行日志','后台监测服务启动')
-          click('清空','提醒规则会保留')
-          click('清空','暂无记录')
+          click('复制全部','分享日志')
           click('关闭','600519')
+          tap(next(n for n in nodes if n.get('class')=='android.widget.EditText'))
+          subprocess.run(['adb','shell','input','keycombination','113','29'])
+          subprocess.run(['adb','shell','input','keyevent','279'])
+          nodes=screen('到价铃 v1.11')
+          subprocess.run(['adb','shell','input','keyevent','111'])
+          nodes=screen('运行日志')
+          click('运行日志','分享日志')
+          tap(next(n for n in nodes if n.get('text')=='分享日志'))
+          time.sleep(3)
           PY
+          adb shell dumpsys activity activities | grep -i -E 'ChooserActivity|IntentResolver' | head
