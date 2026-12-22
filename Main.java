@@ -121,7 +121,13 @@ public class Main extends Activity {
      String n=Amount.shares(price.getText().toString(),qty.getText().toString());
      String unit=new String[]{"元","港元","美元"}[market.getSelectedItemPosition()];
      qty.setHint(byShares.isChecked()?"数量（股）":"金额（"+unit+"）");
-     preview.setText(byShares.isChecked()?"按输入股数提醒":n.isEmpty()?"金额 ÷ 目标价，向下取整":n.equals("0")?"金额不足 1 股":"预计 "+n+" 股 · 约 "+new BigDecimal(n).multiply(new BigDecimal(price.getText().toString())).stripTrailingZeros().toPlainString()+" "+unit);
+     String t=price.getText().toString(),value=qty.getText().toString();
+     if(byShares.isChecked()){
+         boolean valid=t.matches("[0-9]{1,8}([.][0-9]{1,6})?") && new BigDecimal(t).signum()>0 && value.matches("[1-9][0-9]{0,8}");
+         preview.setText(valid?"预计金额 "+Amount.total(t,value)+" "+unit+" · 参考 "+value+" 股":"输入目标价和股数估算金额");
+     }else{
+         preview.setText(n.isEmpty()?"金额 ÷ 目标价，向下取整":n.equals("0")?"金额不足 1 股":"计划金额 "+value+" "+unit+" · 参考 "+n+" 股");
+     }
  };
  android.text.TextWatcher recalc=new android.text.TextWatcher(){
      public void beforeTextChanged(CharSequence s,int a,int b,int c){}
@@ -176,7 +182,9 @@ public class Main extends Activity {
  for(String k:keys){
  boolean active=p.getBoolean("a"+k,false);
  LinearLayout card=group(list,false);box(card,-1,14);
- label(card,Watch.plan(p.getString(k,"").split(",")),17,ink);
+ String[] rule=p.getString(k,"").split(",");
+ label(card,Amount.headline(rule),19,ink);
+ label(card,Amount.reference(rule),14,grey);
  boolean closed=active&&!MarketHours.open(p.getString(k,"").split(",")[0],java.time.Instant.now());
  label(card,(closed?"休市 · 等待开市":active?"已启用":p.getBoolean("f"+k,false)?"已到价":"已暂停")+"  ·  "+p.getString("q"+k,closed?"开市自动查询":"等待报价"),14,green);
  LinearLayout controls=group(card,true);

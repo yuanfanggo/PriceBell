@@ -1,7 +1,7 @@
 package app.price.bell;
 
 import android.app.AlertDialog;
-import android.content.Context;
+import android.content.*;
 import android.content.SharedPreferences;
 import android.widget.*;
 import java.time.*;
@@ -70,6 +70,15 @@ final class RunLog {
         if(n==0)b.append("\n暂无记录");
         return b.toString();
     }
+    private static String export(Main page,SharedPreferences p) {
+        String version="";
+        try {
+            version=" v"+page.getPackageManager().getPackageInfo(page.getPackageName(),0).versionName;
+        } catch(android.content.pm.PackageManager.NameNotFoundException ignored) {}
+        return "到价铃"+version+" · Android "+android.os.Build.VERSION.RELEASE+
+            " · "+ZoneId.systemDefault()+"\n"+time(System.currentTimeMillis())+
+            (Watch.running?"  监测服务运行中":"  监测服务未运行")+"\n"+details(p);
+    }
     static void show(Main page) {
         SharedPreferences p=prefs(page);
         ScrollView scroll=new ScrollView(page);
@@ -78,12 +87,30 @@ final class RunLog {
         body.setPadding(pad,pad,pad,pad);
         body.setTextSize(15);
         body.setTextColor(page.ink);
+        body.setTextIsSelectable(true);
         body.setText(details(p));
+        LinearLayout panel=page.group(null,false);
+        LinearLayout tools=page.group(panel,true);
+        page.btn(tools,"复制全部",v->{
+            try {
+                page.getSystemService(ClipboardManager.class).setPrimaryClip(
+                    ClipData.newPlainText("到价铃运行日志",export(page,p)));
+                page.warn("已复制日志，回到聊天长按粘贴即可");
+            } catch(RuntimeException e){page.warn("复制失败，请长按日志选择文字");}
+        });
+        page.btn(tools,"分享日志",v->{
+            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT,"到价铃运行日志")
+                .putExtra(Intent.EXTRA_TEXT,export(page,p));
+            try {page.startActivity(Intent.createChooser(send,"分享运行日志"));}
+            catch(ActivityNotFoundException e){page.warn("请改用复制全部");}
+        });
         scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(page).setTitle("运行日志").setView(scroll)
+        panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        AlertDialog dialog=new AlertDialog.Builder(page).setTitle("运行日志").setView(panel)
             .setPositiveButton("关闭",null).setNeutralButton("清空",null).create();
         SharedPreferences.OnSharedPreferenceChangeListener changes=(pref,key)->{
-            if("next".equals(key)||"check".equals(key))body.setText(details(p));
+            if(("next".equals(key)||"check".equals(key)) && !body.hasSelection())body.setText(details(p));
         };
         dialog.setOnDismissListener(d->p.unregisterOnSharedPreferenceChangeListener(changes));
         dialog.show();

@@ -3,6 +3,10 @@ import java.time.Instant;
 public class RulesTest {
     static boolean open(String id,String time){return MarketHours.open(id,Instant.parse(time+":00Z"));}
     public static void main(String[] args) {
+        String[] budget={"usAAPL","买入","12.34","810","10000"};
+        assert Amount.headline(budget).equals("AAPL · 买入 10000 美元");
+        assert Amount.reference(budget).equals("目标价 ≤ 12.34 美元 · 参考 810 股");
+        assert Amount.headline(new String[]{"hk00700","卖出","321.25","20"}).equals("00700 · 卖出 约 6425 港元");
         assert "3".equals(Amount.shares("3.33","10"));
         assert "100".equals(Amount.shares("0.10","10.00"));
         assert "0".equals(Amount.shares("15","10"));

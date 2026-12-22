@@ -9,8 +9,6 @@ import java.util.*;
 import java.util.concurrent.*;
 public class Watch extends Service {
  static volatile boolean running;
- static String currency(String s){return s.startsWith("hk")?"港元":s.startsWith("us")?"美元":"元";}
- static String plan(String[] r){return r[0].substring(2)+"  "+r[1]+" "+r[3]+" 股  "+(r[1].equals("买入")?"≤ ":"≥ ")+r[2]+" "+currency(r[0])+(r.length>4?" · 金额 "+r[4]+" "+currency(r[0]):"");}
  static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
  static void channels(Context c){
  NotificationChannel a=new NotificationChannel("alarm","到价响铃",4);
@@ -83,7 +81,7 @@ public class Watch extends Service {
  String msg=q==null?"未取得可用报价，等待重试":q.label+" · 查询时 "+q.elapsed()+(ok?(q.age>120?" · 延时":""):" · 报价过旧或时间异常，未触发");
  SharedPreferences.Editor e=p.edit().putString("q"+k,msg);
  if(ok){valid++;if(q.hit(r[1],r[2])){
- alert(this,Integer.parseInt(k.substring(1)),"到价 · "+plan(r),msg);
+ alert(this,Integer.parseInt(k.substring(1)),"到价 · "+Amount.headline(r),Amount.reference(r)+"\n"+msg);
  RunLog.event(this,"规则 #"+k.substring(1)+" 到价 · 已提交通知");
  e.putBoolean("a"+k,false).putBoolean("f"+k,true);}}
  e.apply();}
