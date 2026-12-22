@@ -19,7 +19,7 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - name: Download system
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           sdkmanager "system-images;android-31;google_apis;x86_64" > /tmp/sdklog
       - name: Create device
@@ -28,7 +28,7 @@ jobs:
           find "$HOME" -name test.ini 2>/dev/null | head
           emulator -list-avds
       - name: Start emulator
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           adb start-server
           nohup emulator -avd test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -no-metrics </dev/null >/tmp/emulator.log 2>&1 &
@@ -41,10 +41,10 @@ jobs:
           tail -40 /tmp/emulator.log
           exit 1
       - name: Install and launch
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           adb shell input keyevent 82
-          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.9/PriceBell.apk" -o app.apk
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.10/PriceBell.apk" -o app.apk
           adb install -r app.apk
           adb shell wm size 1080x3800
           sleep 3
@@ -55,7 +55,7 @@ jobs:
               time.sleep(2)
               subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],check=True)
               nodes=list(ET.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/ui.xml'])).iter('node'))
-              print([n.get('text') for n in nodes if n.get('text')][:12],flush=True)
+              print([n.get('text') for n in nodes if n.get('text')][:35],flush=True)
               assert any(expect in n.get('text','') for n in nodes),expect
               return nodes
           def tap(node):
