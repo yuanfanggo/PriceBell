@@ -138,6 +138,7 @@ public class Main extends Activity {
  LinearLayout tools=group(root,true);
  btn(tools,"监测健康",v->monitorSettings());
  btn(tools,"省电设置",v->batterySettings());
+ CalendarSync.init(this);CalendarSync.add(this);
  Button hkEntry=btn(root,"港股行情",null);
  HkSettings.update(hkEntry);
  hkEntry.setOnClickListener(v->HkSettings.show(this,hkEntry));
@@ -245,6 +246,6 @@ public class Main extends Activity {
  protected void onDestroy(){if(updates!=null)updates.close();if(suggestions!=null)suggestions.close();super.onDestroy();}
  Handler handler=new Handler(Looper.getMainLooper());
  Runnable tick=new Runnable(){public void run(){if(testUntil>0 && SystemClock.elapsedRealtime()>=testUntil){testUntil=0;if(feedback.getText().toString().startsWith("已发送试响"))report("试响已结束");}render();handler.postDelayed(this,1000);}};
- protected void onResume(){super.onResume();audioStatus();resumeAfterUpgrade();tick.run();updates.resume();}
+ protected void onResume(){super.onResume();CalendarSync.check(this);audioStatus();resumeAfterUpgrade();tick.run();updates.resume();}
  protected void onPause(){updates.pause();handler.removeCallbacks(tick);super.onPause();}
 }

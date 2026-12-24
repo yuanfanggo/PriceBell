@@ -37,6 +37,9 @@ jobs:
           java -ea -cp search-tests app.price.bell.MonitorTest
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
           echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $RUNNER_TEMP/json.jar" | sha256sum -c
+          javac --release 8 -encoding UTF-8 -cp "search-tests:$RUNNER_TEMP/json.jar" -d search-tests CalendarData.java tests/CalendarTest.java
+          java -ea -cp "search-tests:$RUNNER_TEMP/json.jar" app.price.bell.CalendarTest
+          python3 -B calendar/test_update.py
           javac --release 8 -encoding UTF-8 -cp "$RUNNER_TEMP/json.jar" -d search-tests Quote.java HkFeed.java tests/HkTest.java
           java -ea -cp "search-tests:$RUNNER_TEMP/json.jar" app.price.bell.HkTest
           javac --release 8 -encoding UTF-8 -cp "search-tests:$RUNNER_TEMP/json.jar" -d search-tests Feeds.java tests/RecoveryTest.java

@@ -3,6 +3,14 @@ Android 8+，允许通知后先试响。按股票代码添加条件，核对返�
 ## 构建
 安装 JDK 21、ECJ 3.38、Android SDK 35、build-tools 35 和 zip。设置 BUILD_TOOLS 为构建工具目录，ANDROID_JAR 为平台 android.jar 路径，ECJ 为编译器 jar 路径，KEY 为自己的签名 keystore 路径，PASSFILE 为其密码文件路径（密钥与库使用相同密码）。执行 bash build.sh。签名不同需卸载旧版，卸载会清除数据。
 ## 测试
+在仓库根目录运行交易时段、金额和唤醒策略测试。测试使用固定的 UTC 时间，无需联网或 Android SDK。请保留 `-ea` 以启用断言。
+
+```sh
+javac --release 8 -encoding UTF-8 -d testout Amount.java MarketHours.java MonitorPolicy.java tests/RulesTest.java tests/MonitorTest.java
+java -ea -cp testout app.price.bell.RulesTest
+java -ea -cp testout app.price.bell.MonitorTest
+```
+
 用 javac -d testout Quote.java tests/Test.java 编译，然后 java -ea -cp testout app.price.bell.Test quotes.txt。quotes.txt 为腾讯接口返回的至少四行有效股票数据，需从 GBK 转为 UTF-8。
 
 ## 自动发布
@@ -28,7 +36,28 @@ Android 8+，允许通知后先试响。按股票代码添加条件，核对返�
 
 默认按输入金额除以目标价向下取整，未扣手续费或按交易单位取整，可改为直接输入股数。已保存的股数规则继续生效。
 
-行情按当地时间在沪深 09:30–11:30、13:00–15:00，港股 09:30–12:00、13:00–16:00，美股 09:30–16:00 查询。跳过周末，按 exchange_calendars 4.13.4 内置沪深 2025–2026、港美 2025–2030 的节假日及半日市。超出覆盖年份按工作日时段判断，临时休市可能无法识别。休市期间仅本地判断时间。每轮按开市标的去重，正常时按开始时间约每 10 秒查询一次。设备休眠、行情延迟和网络可能导致触价漏报。
+行情按交易所当地时间查询，含开市时刻，到收市时刻停止。周六、周日均休市，内地调休上班的周末也休市。
+
+| 市场 | 常规查询时段 | 内置日历 | 2027 年半日市 |
+| --- | --- | --- | --- |
+| 沪深 A 股 | 09:30–11:30、13:00–15:00 | 2025–2027 | 无 |
+| 港股 | 09:30–12:00、13:00–16:00 | 2025–2030 | 2 月 5 日、12 月 24 日和 31 日仅上午查询 |
+| 美股 | 09:30–16:00（美东时间，随夏令时调整） | 2025–2030 | 11 月 26 日 13:00 停止查询 |
+
+默认按香港证券市场的交易时段监测。首页「交易日历」可切换至「港股通」，所有港股提醒一起生效，原代码、行情来源和规则状态保持不变。切换后会更新休市提示、后台查询、唤醒锁和下次开市时间。港股通另有[服务日历](https://www.sse.com.cn/services/hkexsc/disclo/announ/c/c_20261223_10841967.shtml)。例如 2027 年 2 月 5 日港股上午开市，2 月 10 日全天正常交易，这两天港股通均暂停。收到港股提醒不代表可通过港股通下单。
+
+日历基于 exchange_calendars 4.13.4。沪深 2027 年休市日期按 2026 年 12 月 23 日的[交易所公告](https://www.sse.com.cn/disclosure/announcement/general/c/c_20261223_10841920.shtml)补录。港美股 2027 年日期已对照[港交所证券市场通告](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2026/cc_SEHK_CT_077_2026.pdf)、[纽交所](https://www.nyse.com/trade/hours-calendars)和[纳斯达克](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)核对。超出覆盖年份按周一至周五的常规时段判断，临时休市可能无法识别。
+
+休市期间仅在本地判断时间。每轮按开市标的去重，正常时按开始时间约每 10 秒查询一次。设备休眠、行情延迟和网络可能导致触价漏报。
+
+## 交易日历自动更新
+
+- 首页「交易日历」显示本地覆盖年份、同步时间和失败状态，也可点「立即同步」。首次安装、升级或离线时可直接使用内置日历。内置港股通时段按已核对的 2026、2027 年两地共同交易日及港股半日市计算，只限制监测时间，不判断个股资格。
+- 每个北京时间自然日首次回到前台或执行后台监测时，异步读取 [calendar 分支的 calendar.json](https://github.com/yuanfanggo/PriceBell/blob/calendar/calendar.json)。优先访问 raw.githubusercontent.com，失败后尝试 api.github.com。只请求公开文件，不上传提醒、持仓、行情密钥或日志。没有单独的日历唤醒闹钟。
+- 完整校验通过并写入本地后才启用新日历。断网、数据残缺、版本回退或冲突时保留上次成功同步的数据，一小时后在下次活动时重试。假期判断优先用对应年份的远端数据。超出覆盖范围且无法同步时，仍使用内置时段规则，请核实节假日。
+- [Market calendars 工作流](https://github.com/yuanfanggo/PriceBell/actions/workflows/calendar.yml)在北京时间 18:37 检查，1–11 月每周三一次，12 月每天一次，也支持手动运行。读取[港交所互联互通年历](https://www.hkex.com.hk/Mutual-Market/Stock-Connect/Reference-Materials/Trading-Hour%2C-Trading-and-Settlement-Calendar?sc_lang=en)的沪深、香港和南向交易三行，美股读取纳斯达克或纽交所。12 月同步检查下一年。新年历未公布时继续保留历史数据，12 月 28 日起仍缺少下一年会报错。来源格式变化或网络故障可能需要维护。
+- 每次日历内容或核验月份变化，只更新数据分支，不触发 APK 发布。维护者可在该分支按原格式追加临时休市或半日市并递增 revision，日期按当地 YYYY-MM-DD 排序，休市日不能再列为半日市。同步保留已知休市安排，禁止自动删除已记录的休市日。main 的 calendar/seed.json 仅用于回归测试和初始化。
+- 运行 `python3 -B calendar/test_update.py` 测试年历解析与异常回退。需要 Python 3.10+ 和 poppler-utils 才能联网更新。使用 `python3 -B calendar/update.py <日历副本路径>` 验证线上来源。Android 日历解析与港股模式测试见 `tests/CalendarTest.java`，发布流程会使用 org.json 20240303 执行。
 
 ## 报价来源与时效
 

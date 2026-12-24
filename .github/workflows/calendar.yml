@@ -1,0 +1,80 @@
+name: Market calendars
+on:
+  schedule:
+    - cron: '37 10 * 1-11 3'
+    - cron: '37 10 * 12 *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['calendar/**', '.github/workflows/calendar.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: market-calendars
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+      source: ${{ steps.update.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: calendar
+          path: data
+          persist-credentials: false
+      - name: Check exchange calendars
+        id: update
+        run: |
+          set -euo pipefail
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          python3 -B calendar/test_update.py
+          echo "source=$(git -C data rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 -B calendar/update.py data/calendar.json
+          if ! git -C data diff --quiet -- calendar.json; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.update.outputs.changed == 'true'
+        with:
+          name: calendar
+          path: data/calendar.json
+          retention-days: 2
+          overwrite: true
+  publish:
+    needs: verify
+    if: needs.verify.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: calendar
+      - uses: actions/download-artifact@v4
+        with:
+          name: calendar
+          path: incoming
+      - name: Publish only the checked data file
+        env:
+          SOURCE: ${{ needs.verify.outputs.source }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          cp incoming/calendar.json calendar.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- calendar.json
+          git commit -m 'Refresh verified exchange calendars'
+          git push origin HEAD:refs/heads/calendar

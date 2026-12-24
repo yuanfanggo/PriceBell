@@ -36,7 +36,7 @@ public class Watch extends Service {
  String lastHkStatus="";
  final Runnable check=this::begin;
  final SharedPreferences.OnSharedPreferenceChangeListener listener=(prefs,key)->{
-     if(key!=null && (key.startsWith("ar") || key.equals("protect"))){
+     if(key!=null && (key.startsWith("ar") || key.equals("protect") || key.equals(CalendarSync.MODE) || key.equals(CalendarSync.VERSION))){
          refreshPower();
          schedule(0);
      }
@@ -47,6 +47,7 @@ public class Watch extends Service {
      channels(this);
      manager(this).createNotificationChannel(new NotificationChannel("health","行情异常提醒",3));
      p=getSharedPreferences("rules",0);
+     CalendarSync.init(this);
      startForeground(1,note(this,"到价铃正在监测","仅交易时段查询行情",false));
      running=true;
      power=new MonitorPower(this);
@@ -89,6 +90,7 @@ public class Watch extends Service {
  void begin(){
      if(worker.isShutdown())return;
      if(busy){again=true;return;}
+     CalendarSync.check(this);
      Set<String> all=active();
      Set<String> ids=new LinkedHashSet<>(all);
      long wall=System.currentTimeMillis();
