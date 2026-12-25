@@ -51,10 +51,13 @@ final class RunLog {
         }
         e.apply();
     }
-    static synchronized void metrics(Context c,int requested,java.util.Map<String,Quote> data,
+    static synchronized void metrics(Context c,java.util.Set<String> ids,java.util.Map<String,Long> gaps,java.util.Map<String,Quote> data,
                                      long gap,String state,Feeds feeds,int failures){
+        int requested=ids.size();
         String diagnostics=feeds.diagnostics;
-        if(feeds.hk.back+feeds.qq.back>0)diagnostics+=" · 时间倒退 "+(feeds.hk.back+feeds.qq.back);
+        int behind=feeds.hk.behind+feeds.qq.behind+feeds.sina.behind;
+        if(behind>0)diagnostics+=" · 落后已用报价 "+behind;
+        if(feeds.hk.back+feeds.qq.back+feeds.sina.back>0)diagnostics+=" · 同源倒退 "+(feeds.hk.back+feeds.qq.back+feeds.sina.back);
         if(feeds.retry)state+=" · 局部重试";
         SharedPreferences p=prefs(c);
         SharedPreferences.Editor e=p.edit();
@@ -78,45 +81,82 @@ final class RunLog {
             append(p,e,now,info+" · 间隔 "+(feeds.retry?"不计":gap==0?"首次":seconds(gap)));
             e.putLong("lastMetrics",now).putString("marker",marker);
         }
+        LocalDate today=LocalDate.now();
+        boolean reset=!today.toString().equals(p.getString("day",""));
+        e.putString("day",today.toString());
+        long midnight=today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        for(String market:MARKETS){
+            int count=0,ok=0;
+            for(String id:ids)if(MonitorPolicy.market(id).equals(market)){
+                count++;
+                Quote q=data.get(id);
+                if(q!=null && q.fresh(false))ok++;
+            }
+            long missing=gaps.getOrDefault(market,0L);
+            tally(p,e,"all"+market,false,count,ok,missing);
+            tally(p,e,"day"+market,reset,count,ok,Math.min(missing,Math.max(0,now-midnight)));
+        }
+        sample(p,e,"新浪",feeds.sina);
         sample(p,e,"中金",feeds.hk);
         sample(p,e,"腾讯",feeds.qq);
         e.putString("sources",info).putLong("lastGap",gap)
-         .putLong("v14maxGap",Math.max(gap,p.getLong("v14maxGap",0)))
-         .putLong("v14wanted",p.getLong("v14wanted",0)+requested)
-         .putLong("v14received",p.getLong("v14received",0)+data.size())
-         .putLong("v14recent",p.getLong("v14recent",0)+fresh)
-         .putLong("v14ageTotal",p.getLong("v14ageTotal",0)+age)
-         .putLong("v14rounds",p.getLong("v14rounds",0)+1).apply();
+         .putLong("v16maxGap",Math.max(gap,p.getLong("v16maxGap",0)))
+         .putLong("v16wanted",p.getLong("v16wanted",0)+requested)
+         .putLong("v16received",p.getLong("v16received",0)+data.size())
+         .putLong("v16recent",p.getLong("v16recent",0)+fresh)
+         .putLong("v16ageTotal",p.getLong("v16ageTotal",0)+age)
+         .putLong("v16rounds",p.getLong("v16rounds",0)+1).apply();
+    }
+    private static final String[] MARKETS={"港股","A股","美股"};
+    private static void tally(SharedPreferences p,SharedPreferences.Editor e,String k,boolean reset,int n,int ok,long gap){
+        e.putLong(k+"n",(reset?0:p.getLong(k+"n",0))+n)
+         .putLong(k+"ok",(reset?0:p.getLong(k+"ok",0))+ok)
+         .putLong(k+"gap",Math.max(gap,reset?0:p.getLong(k+"gap",0)));
+    }
+    private static String markets(SharedPreferences p,String prefix,String title){
+        StringBuilder out=new StringBuilder();
+        for(String market:MARKETS){
+            String k=prefix+market;
+            long n=p.getLong(k+"n",0),ok=p.getLong(k+"ok",0);
+            if(n>0)out.append(String.format(Locale.US,"\n%s · %d/%d (%.1f%%) · 最长缺价 %s",
+                market,ok,n,100.0*ok/n,seconds(p.getLong(k+"gap",0))));
+        }
+        return "\n"+title+" · 两分钟内"+(out.length()==0?" 暂无":out.toString());
     }
     private static void sample(SharedPreferences p,SharedPreferences.Editor e,String key,Feeds.Sample s){
         if(s.requested==0)return;
-        e.putLong(key+"n",p.getLong(key+"n",0)+s.requested)
+        key="v16"+key;
+        e.putLong(key+"behind",p.getLong(key+"behind",0)+s.behind)
+         .putLong(key+"n",p.getLong(key+"n",0)+s.requested)
          .putLong(key+"ok",p.getLong(key+"ok",0)+s.good)
          .putLong(key+"age",p.getLong(key+"age",0)+s.age)
          .putLong(key+"old",p.getLong(key+"old",0)+s.old)
          .putLong(key+"back",p.getLong(key+"back",0)+s.back);
     }
-    private static String source(SharedPreferences p,String key){
+    private static String source(SharedPreferences p,String name){
+        String key="v16"+name;
         long n=p.getLong(key+"n",0),ok=p.getLong(key+"ok",0);
         if(n==0)return "";
-        return String.format(Locale.US,"\n%s · 新鲜成功 %d/%d (%.1f%%) · 均差 %s · 倒退 %d · 超时效或异常 %d",
-            key,ok,n,100.0*ok/n,ok==0?"暂无":seconds(p.getLong(key+"age",0)*1000/ok),
-            p.getLong(key+"back",0),p.getLong(key+"old",0));
+        return String.format(Locale.US,"\n%s · 新鲜成功 %d/%d (%.1f%%) · 均差 %s · 同源倒退 %d · 落后已用 %d · 超时效或异常 %d",
+            name,ok,n,100.0*ok/n,ok==0?"暂无":seconds(p.getLong(key+"age",0)*1000/ok),
+            p.getLong(key+"back",0),p.getLong(key+"behind",0),p.getLong(key+"old",0));
     }
     private static String seconds(long ms){
         return String.format(Locale.US,"%.1f 秒",ms/1000.0);
     }
     static String health(Context c){return health(prefs(c));}
     private static String health(SharedPreferences p){
-        long wanted=p.getLong("v14wanted",0),received=p.getLong("v14received",0);
-        long recent=p.getLong("v14recent",0);
+        long wanted=p.getLong("v16wanted",0),received=p.getLong("v16received",0);
+        long recent=p.getLong("v16recent",0);
         if(wanted==0)return "等待开市查询";
         return String.format(Locale.US,"%d 轮 · 取价成功 %.1f%% · 两分钟内 %.1f%%",
-                p.getLong("v14rounds",0),100.0*received/wanted,100.0*p.getLong("v14recent",0)/wanted)
-            +"\n新鲜报价平均时间差 "+(recent==0?"暂无":seconds(p.getLong("v14ageTotal",0)*1000/recent))
+                p.getLong("v16rounds",0),100.0*received/wanted,100.0*p.getLong("v16recent",0)/wanted)
+            +"\n新鲜报价平均时间差 "+(recent==0?"暂无":seconds(p.getLong("v16ageTotal",0)*1000/recent))
             +" · 超过两分钟 "+(received-recent)+" 次"
-            +" · 最长间隔 "+seconds(p.getLong("v14maxGap",0))
-            +source(p,"中金")+source(p,"腾讯")
+            +" · 最长间隔 "+seconds(p.getLong("v16maxGap",0))
+            +(LocalDate.now().toString().equals(p.getString("day",""))?markets(p,"day","今日"):"\n今日暂无查询")
+            +markets(p,"all","累计")
+            +source(p,"中金")+source(p,"新浪")+source(p,"腾讯")
             +"\n上轮 "+p.getString("sources","");
     }
     static String status(Context c) {
@@ -131,7 +171,7 @@ final class RunLog {
     private static String details(SharedPreferences p) {
         StringBuilder b=new StringBuilder(health(p)).append("\n最近完成查询  ").append(time(p.getLong("query",0)))
             .append("\n最近有效报价  ").append(time(p.getLong("success",0)))
-            .append("\n\n手机当地时间 · 最多 200 条\n自 v1.14 升级或清空后按股票计，含局部重试，最长间隔仅统计连续开市监测。休市暂停查询。\n");
+            .append("\n\n手机当地时间 · 最多 200 条\n自 v1.16 升级或清空后按股票计，含局部重试，最长间隔仅统计连续开市监测。休市暂停查询。\n");
         int n=p.getInt("next",0);
         for(int i=n-1;i>=Math.max(0,n-LIMIT);i--)
             b.append("\n").append(p.getString("line"+(i%LIMIT),"")).append("\n");

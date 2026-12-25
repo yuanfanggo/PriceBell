@@ -16,15 +16,15 @@ final class HkSettings {
         LinearLayout panel=page.group(null,false);
         int pad=page.dp(20);
         panel.setPadding(pad,pad,pad,0);
-        page.label(panel,"仅限港股。保存后，开市监测时会将 API Key 和港股代码发送至中金财富。密钥在本机加密保存，不随日志分享。",14,page.grey);
-        TextView state=page.label(panel,HkVault.configured(app)?"已配置 · 留空可验证现有密钥":"未配置 · 当前使用腾讯行情",15,page.green);
+        page.label(panel,"港股补查会向新浪、腾讯发送股票代码。保存后，开市监测时会将 API Key 和港股代码发送至中金财富。密钥在本机加密保存，不随日志分享。",14,page.grey);
+        TextView state=page.label(panel,HkVault.configured(app)?"已配置 · 留空可验证现有密钥":"未配置 · 当前使用新浪及腾讯",15,page.green);
         EditText input=page.input(panel,"粘贴个人 API Key",InputType.TYPE_CLASS_TEXT |
                 InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_DONE);
         Button test=page.btn(panel,"验证行情（腾讯控股 00700）",null);
-        page.label(panel,"验证会查询一次，不会自动保存。密钥不可用时回退到腾讯，可能延时约 15 分钟。",13,page.grey);
+        page.label(panel,"验证会查询一次，不会自动保存。密钥不可用时尝试新浪及腾讯，可能延时约 15 分钟。",13,page.grey);
         ScrollView scroll=new ScrollView(page);
         scroll.addView(panel);
         AlertDialog dialog=new AlertDialog.Builder(page).setTitle("中金财富港股行情").setView(scroll)
@@ -49,7 +49,7 @@ final class HkSettings {
                 try {
                     if(v==delete){
                         HkVault.remove(app);
-                        message="已删除密钥，港股使用腾讯行情";
+                        message="已删除密钥，港股使用新浪及腾讯";
                     }else if(v==save){
                         HkVault.save(app,text);
                         if(!text.equals(HkVault.read(app)))throw new IllegalStateException();
@@ -75,7 +75,7 @@ final class HkSettings {
         };
         test.setOnClickListener(action);
         save.setOnClickListener(action);
-        delete.setOnClickListener(v->new AlertDialog.Builder(page).setMessage("删除本机密钥并恢复腾讯港股行情？")
+        delete.setOnClickListener(v->new AlertDialog.Builder(page).setMessage("删除本机密钥并恢复新浪及腾讯港股行情？")
             .setNegativeButton("取消",null).setPositiveButton("删除",(d,i)->action.onClick(delete)).show());
     }
 }

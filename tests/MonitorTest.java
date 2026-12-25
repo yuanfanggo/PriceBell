@@ -41,7 +41,9 @@ public class MonitorTest {
         assert !m.update(both,both,cn,59999,false);
         assert m.update(both,both,cn,60000,false);
         assert !m.update(both,both,both,61000,false);
+        assert m.gaps.get("港股")==61000L && !m.gaps.containsKey("A股");
         assert !m.update(both,both,cn,62000,false);
+        assert m.gaps.isEmpty();
         assert m.retry.equals(hk);
         assert !m.update(cn,cn,cn,130000,false);
         System.out.println("Session boundaries, retry, backoff and per-symbol recovery passed");

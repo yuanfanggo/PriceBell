@@ -20,6 +20,8 @@ public class RecoveryTest {
         Map<String,Quote> data=new HashMap<>();
         data.put(id,price(id,now-5,now,"中金财富"));
         data.put(other,price(other,now-4,now,"腾讯"));
+        f.measure(f.hk,id,data.get(id));
+        f.hk.reset();
         f.ordered(ids,data);
         Quote older=price(id,now-8,now,"中金财富");
         assert f.needsBackup(id,older,now);
@@ -39,6 +41,22 @@ public class RecoveryTest {
         f.measure(f.qq,id,recovered);
         assert f.qq.good==1 && f.qq.age==2;
         assert f.needsBackup(id,null,now);
+        f.measure(f.qq,id,price(id,now-30,now,"腾讯"));
+        assert f.qq.back==0 && f.qq.behind==1;
+        f.measure(f.qq,id,price(id,now-31,now,"腾讯"));
+        assert f.qq.back==1;
+        String line="var hq_str_rt_hk00700=\"TENCENT,腾讯控股,356,360,361,355,359.000,-1,0,358,359,1,2,13,0,631,333,2026/12/24,12:08:50,100|0,N|Y|Y\";";
+        long t=Instant.parse("2026-12-24T04:08:55Z").getEpochSecond();
+        Quote q=Feeds.parseSina(line,ids,t);
+        assert q.price.intValue()==359 && q.age==5;
+        assert Feeds.parseSina(line.replace("00700","01810"),ids,t)==null;
+        assert f.needsBackup(id,q,t+900);
+        f.rank(id,true,t);
+        assert !f.first(id,t);
+        f.rank(id,true,t+10);
+        assert f.first(id,t+20) && !f.first(id,t+71);
+        f.rank(id,false,t+21);
+        assert !f.first(id,t+22);
         f.close();
         System.out.println("Rollback, fallback, display-only cache and partial retry passed");
     }

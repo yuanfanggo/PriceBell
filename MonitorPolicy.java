@@ -25,9 +25,16 @@ final class MonitorPolicy {
 
     private final Map<String,Long> since=new HashMap<>();
     final Set<String> retry=new LinkedHashSet<>();
+    final Map<String,Long> gaps=new HashMap<>();
+    static String market(String id){return id.startsWith("hk")?"港股":id.startsWith("us")?"美股":"A股";}
     boolean update(Set<String> active,Set<String> checked,Set<String> fresh,long now,boolean extra){
         since.keySet().retainAll(active);
         retry.clear();
+        gaps.clear();
+        for(Map.Entry<String,Long> entry:since.entrySet()){
+            String m=market(entry.getKey());
+            gaps.put(m,Math.max(gaps.getOrDefault(m,0L),now-entry.getValue()));
+        }
         for(String id:checked){
             if(fresh.contains(id))since.remove(id);
             else if(!since.containsKey(id)){

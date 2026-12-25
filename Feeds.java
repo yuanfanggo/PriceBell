@@ -17,9 +17,9 @@ final class Feeds {
     final Sample hk=new Sample(),qq=new Sample();
     boolean retry;
     static final class Sample {
-        int requested,good,old,back;
+        int requested,good,old,back,behind;
         long age;
-        void reset(){requested=good=old=back=0;age=0;}
+        void reset(){requested=good=old=back=behind=0;age=0;}
     }
     boolean backward(String id,Quote q){
         Quote last=latest.get(id);
@@ -29,7 +29,12 @@ final class Feeds {
         return q==null || backward(id,q) || time-q.stamp>=15 || q.stamp>time+5;
     }
     void measure(Sample sample,String id,Quote q){
-        if(backward(id,q))sample.back++;
+        String key=id+"|"+q.source;
+        Long last=stamps.get(key);
+        if(q.age < -5){sample.old++;return;}
+        stamps.put(key,q.stamp);
+        if(backward(id,q))sample.behind++;
+        if(last!=null && q.stamp<last)sample.back++;
         else if(q.fresh(false)){sample.good++;sample.age+=Math.max(0,q.age);}
         else sample.old++;
     }
@@ -101,6 +106,73 @@ final class Feeds {
         return h;
     }
 
+    private final Map<String,Long> stamps=new HashMap<>(),preferred=new HashMap<>(),cooldown=new HashMap<>();
+    private final Map<String,Long> won=new HashMap<>();
+    final Sample sina=new Sample();
+
+    static Quote parseSina(String line,Set<String> wanted,long time){
+        String prefix="var hq_str_rt_";
+        int end=line.indexOf("=\"");
+        if(!line.startsWith(prefix)||end<=prefix.length()||!line.endsWith("\";"))return null;
+        String id=line.substring(prefix.length(),end);
+        if(!wanted.contains(id)||!id.matches("hk[0-9]{5}"))return null;
+        String[] a=line.substring(end+2,line.length()-2).split(",",-1);
+        if(a.length<19||!a[17].matches("[0-9]{4}/[0-9]{2}/[0-9]{2}")||
+                !a[18].matches("[0-9]{2}:[0-9]{2}:[0-9]{2}")||!a[6].matches("[0-9]+([.][0-9]+)?"))return null;
+        String[] fields=new String[31];
+        fields[1]=a[1];fields[2]=id.substring(2);fields[3]=a[6];fields[30]=a[17]+a[18];
+        return new Quote(id,fields,time,"新浪港股");
+    }
+
+    boolean first(String id,long time){return preferred.getOrDefault(id,0L)>time;}
+    void rank(String id,boolean win,long time){
+        if(!win){
+            preferred.remove(id);
+            won.remove(id);
+            cooldown.put(id,time+60);
+        }else{
+            Long previous=won.put(id,time);
+            if(previous!=null && time-previous<=30 && !first(id,time))preferred.put(id,time+60);
+        }
+    }
+
+    private void supplement(Set<String> ids,Map<String,Quote> data,boolean early){
+        long time=now();
+        Set<String> wanted=new LinkedHashSet<>();
+        for(String id:ids){
+            if(!id.matches("hk[0-9]{5}") || early!=first(id,time) ||
+                    time<cooldown.getOrDefault(id,0L) || !needsBackup(id,data.get(id),time))continue;
+            wanted.add(id);
+            if(wanted.size()==40)break;
+        }
+        if(wanted.isEmpty())return;
+        sina.requested+=wanted.size();
+        Map<String,Quote> quotes=new HashMap<>();
+        try{
+            HttpURLConnection h=connect("https://hq.sinajs.cn/list=rt_"+String.join(",rt_",wanted),retry?600:1100);
+            h.setInstanceFollowRedirects(false);
+            h.setRequestProperty("Referer","https://finance.sina.com.cn/");
+            try(BufferedReader in=new BufferedReader(new InputStreamReader(h.getInputStream(),"GB18030"))){
+                String line;
+                while((line=in.readLine())!=null){
+                    try{
+                        Quote q=parseSina(line,wanted,now());
+                        if(q!=null)quotes.put(line.substring("var hq_str_rt_".length(),line.indexOf('=')),q);
+                    }catch(RuntimeException ignored){}
+                }
+            }finally{h.disconnect();}
+        }catch(IOException ignored){}
+        for(String id:wanted){
+            Quote q=quotes.get(id);
+            if(q!=null)measure(sina,id,q);
+            boolean win=q!=null && !needsBackup(id,q,now()) && q.newer(data.get(id))
+                    && q.newer(latest.get(id));
+            if(win)data.put(id,q);
+            rank(id,win,now());
+        }
+        diagnostics+=" · 新浪"+(early?"优先":"补查")+" "+quotes.size()+"/"+wanted.size();
+    }
+
     private int hkCursor;
     private long hkRetryAt,revision=-1;
     String hkStatus="";
@@ -138,19 +210,19 @@ final class Feeds {
         if(hits>0)hkFailures=0;
         if(denied){
             hkRetryAt=now()+600;
-            hkStatus="中金财富鉴权失败，请更新密钥 · 暂用腾讯";
+            hkStatus="中金财富鉴权失败，请更新密钥 · 尝试备用行情";
         }else if(hits==0){
             hkRetryAt=++hkFailures==1?0:now()+60;
             hkStatus=hkFailures==1?"中金财富请求失败 · 将重试":"中金财富暂不可用 · 60 秒后重试";
         }else if(hits<tasks.size()){
-            hkStatus="部分中金港股查询失败 · 已补查腾讯";
+            hkStatus="部分中金港股查询失败 · 尝试备用行情";
         }else{
             hkStatus=symbols.size()>3?"中金港股轮换查询 · 每轮最多 3 只":"中金港股查询成功";
         }
     }
 
     Map<String,Quote> read(Set<String> ids,String hkKey,long version) {
-        hk.reset();qq.reset();
+        hk.reset();qq.reset();sina.reset();
         networkFailure=false;sourceFailed=false;diagnostics="";
         Map<String,Quote> data=new HashMap<>();
         List<String> us=new ArrayList<>();
@@ -181,13 +253,24 @@ final class Feeds {
                 return data;
             }catch(RejectedExecutionException e){return data;}
         }
-        try{hongKong(ids,data,hkKey,version);}
+        if(!retry){
+            stamps.keySet().removeIf(k->!ids.contains(k.substring(0,k.indexOf('|'))));
+            preferred.keySet().retainAll(ids);
+            cooldown.keySet().retainAll(ids);
+            won.keySet().retainAll(ids);
+        }
+        supplement(ids,data,true);
+        Set<String> remaining=new LinkedHashSet<>(ids);
+        remaining.removeAll(data.keySet());
+        try{hongKong(remaining,data,hkKey,version);}
         catch(InterruptedException e){Thread.currentThread().interrupt();return data;}
         catch(RejectedExecutionException e){return data;}
         if(ids.stream().anyMatch(id->id.startsWith("hk"))){
-            long hits=data.keySet().stream().filter(id->id.startsWith("hk")).count();
+            long hits=data.values().stream().filter(q->q.source.equals("中金财富")).count();
+            diagnostics+=(diagnostics.isEmpty()?"":" · ");
             diagnostics+=hkKey==null?"中金未启用":now()<hkRetryAt?"中金暂停":"中金返回 "+hits+" 条";
         }
+        supplement(ids,data,false);
         List<String> keys=new ArrayList<>();
         for(String id:ids) {
             Quote fastQuote=data.get(id);

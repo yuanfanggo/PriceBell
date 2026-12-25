@@ -197,7 +197,7 @@ public class Watch extends Service {
      else if(!data.isEmpty())failures=0;
      warning(policy.update(open,ids,fresh,SystemClock.elapsedRealtime(),extra));
      retryPending=!policy.retry.isEmpty() && SystemClock.elapsedRealtime()-lastStart<2500;
-     RunLog.metrics(this,ids.size(),data,gap,state,feeds,retryPending?1:Math.max(2,failures));
+     RunLog.metrics(this,ids,policy.gaps,data,gap,state,feeds,retryPending?1:Math.max(2,failures));
      RunLog.check(this,false,valid,stale,missing,delayed,feeds.networkFailure);
      manager(this).notify(1,note(this,"到价铃 · "+(extra?"局部重试 ":"")+valid+" 条有效报价",
          java.time.LocalTime.now().withNano(0)+" · "+state+(retryPending?" · 即将重试":""),false));
